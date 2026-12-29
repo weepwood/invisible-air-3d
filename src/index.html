@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101a19">
+<title>空气中的世界 · 午后书房</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<main id="stage" aria-label="午后书房三维观察区"></main>
+<div id="load" role="status"><span>午后书房</span><small>正在载入书房与光线…</small></div>
+<div id="vignette" aria-hidden="true"></div>
+<header id="topbar">
+ <button id="summary" data-popup="readings" title="查看房间读数" aria-label="午后书房，查看房间读数">
+  <svg id="mark" viewBox="-24 -24 48 48" aria-hidden="true"></svg>
+  <span class="sceneName">午后书房</span><span id="briefTemp">22.0°C</span><span class="tiny" data-i="down"></span>
+ </button>
+ <nav aria-label="书房">
+  <button id="explore" data-i="back" title="返回自由探索">返回<span>书房</span></button>
+  <button id="viewButton" data-popup="views" data-i="view" aria-label="切换视角"><span id="currentView">室内</span><span class="tiny" data-i="down"></span></button>
+  <button id="labs" data-i="flask" aria-label="引导实验">实验</button>
+  <button id="more" data-popup="moreMenu" aria-label="更多操作" title="更多操作" data-i="more"></button>
+ </nav>
+</header>
+<section id="readings" class="popup" aria-label="房间读数" hidden>
+ <h2>房间读数<small id="running"></small></h2>
+ <div class="values">
+  <span><small>室温</small><b id="temp">22.0</b><em>°C</em></span>
+  <span><small>平均风速</small><b id="meanSpeed">0.03</b><em>m/s</em></span>
+  <span><small>悬浮样本</small><b id="count">5,100</b><em>粒</em></span>
+  <span><small>光束内</small><b id="lit">681</b><em>粒</em></span>
+ </div>
+ <button class="popRow" id="readSources" data-i="heat">热源一览</button>
+</section>
+<div id="views" class="popup" role="group" aria-label="选择视角" hidden></div>
+<section id="moreMenu" class="popup" aria-label="更多操作" hidden>
+ <button id="mobileTime" data-i="clock" data-popup="timeMenu">播放与速度<small id="mobileRate">1×</small></button>
+ <button id="follow" data-i="target">追踪尘埃</button>
+ <button id="allHeat" data-i="heat">热源一览</button>
+ <button id="hotspots" data-i="pin" title="切换物件标记　H">物件标记<small id="pinStatus"></small></button>
+ <hr>
+ <button id="models" data-i="cube">模型图鉴</button>
+ <button id="snap" data-i="camera" title="保存无界面 PNG">保存画面</button>
+ <button id="full" data-i="expand" title="沉浸模式　F">沉浸模式<kbd>F</kbd></button>
+ <button id="help" data-i="book">操作与原理<kbd>?</kbd></button>
+ <hr><button id="reset" data-i="reset" title="重置书房">重置书房</button>
+</section>
+<div id="pins" role="group" aria-label="物件">
+ <div class="inlineAction" id="fanActions" hidden>
+  <button id="fanPower" data-fast="Fan" data-i="fan"><span>开风扇</span></button>
+  <button id="fanSwing" data-fast="swing" data-i="sweep"><span>摇头</span></button>
+ </div>
+ <div class="inlineAction" id="lampActions" hidden>
+  <button id="lampPower" data-fast="Lamp" data-i="lamp"><span>关台灯</span></button>
+ </div>
+</div>
+<div id="markPoint" hidden></div>
+<aside id="editor" class="panel" hidden tabindex="-1" aria-labelledby="editTitle"></aside>
+<aside id="task" class="panel" hidden tabindex="-1" aria-labelledby="labTitle"></aside>
+<aside id="catalog" class="panel" hidden aria-label="模型图鉴"></aside>
+<div id="guide" aria-hidden="true"><span>点击物件调节</span><i></i><span>拖动旋转</span><i></i><span class="pointerHint">滚轮缩放</span><span class="touchHint">双指缩放</span></div>
+<div id="legend" hidden></div>
+<footer id="deck" aria-label="书房操作">
+ <div id="dial">
+  <button id="play" data-i="pause" aria-label="暂停" title="暂停　空格"></button>
+  <button id="timeButton" data-popup="timeMenu" title="播放速度与单步" aria-label="播放速度与单步"><time id="clock">00:00</time><span id="rate">1×</span><span class="tiny" data-i="down"></span></button>
+ </div>
+ <section id="layers" aria-label="观察图层">
+  <button id="dust" aria-label="浮尘" data-i="dust" style="--tone:#ffd58c" title="显示或隐藏浮尘　D">浮尘</button>
+  <button id="wind" aria-label="气流" data-i="wind" style="--tone:#83e3e0" title="显示或隐藏气流　W">气流</button>
+  <button id="heat" aria-label="热量" data-i="heat" style="--tone:#ff9e68" title="显示或隐藏热量　T">热量</button>
+ </section>
+ <section id="tools" aria-label="探索工具">
+  <button id="objects" data-i="objects" aria-label="物件" title="全部物件">物件</button>
+  <button id="probeShortcut" data-i="pulse" aria-label="空气探针" title="空气探针　P">探针</button>
+  <button id="tune" data-i="tune" aria-label="粒子与画质" title="粒子与画质"><span>调节</span></button>
+ </section>
+</footer>
+<section class="popup" id="timeMenu" aria-label="时间控制" hidden>
+ <h2>播放速度<small id="simtime"></small></h2>
+ <div id="rates" role="group" aria-label="模拟速度"><button>0.5×</button><button>1×</button><button>2×</button></div>
+ <button id="step" data-i="step" title="暂停并前进一步　句号">单步前进<small>1/24 秒</small></button>
+</section>
+<button id="exit" hidden data-i="shrink">退出沉浸</button>
+<div id="note" role="status" hidden><span></span><button hidden></button></div>
+<dialog id="modal" aria-labelledby="dialogTitle"></dialog>
+<script>/*APP*/</script>
+</body></html>

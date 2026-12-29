@@ -1,0 +1,220 @@
+import {markPart,tintBinding,tintFragment,temperatureShader} from './thermal-view.js'
+import {penumbra} from './penumbra.js'
+import * as T from 'three'
+import dayUrl from '../assets/day.webp'
+import shadeUrl from '../assets/shade.webp'
+import filteredUrl from '../assets/filtered.webp'
+import probeUrl from '../assets/probes.webp'
+import baked from '../assets/scene.json'
+import {detailMap,finishType,layers,backlight,leafLight} from './finishes.js'
+
+// These packed channels hold linear lighting data. A bitmap upload can
+// avoid a full-resolution image conversion during the first render. Only
+// use it for the non-flipped maps, never for colour textures on canvas.
+const prefix='data:image/webp;base64,'
+async function decodeMap(url,bitmap){
+ if(bitmap&&typeof createImageBitmap==='function'&&typeof Uint8Array.fromBase64==='function'&&url.startsWith(prefix)){
+  try{
+   const bytes=Uint8Array.fromBase64(url.slice(prefix.length))
+   return await createImageBitmap(new Blob([bytes],{type:'image/webp'}),{premultiplyAlpha:'none',colorSpaceConversion:'none'})
+  }catch{
+   // Browsers without a WebP bitmap decoder still support regular images.
+  }
+ }
+ const img=new Image()
+ img.src=url
+ await img.decode()
+ return img
+}
+async function raw(url,bitmap=false){
+ const img=await decodeMap(url,bitmap)
+ const t=new T.Texture(img)
+ t.flipY=false;t.generateMipmaps=false;t.minFilter=t.magFilter=T.LinearFilter
+ t.needsUpdate=true
+ return t
+}
+
+const inputs=`
+varying vec3 roomP;
+varying float zone;
+varying vec2 lightCoord;
+varying vec2 surfUV;
+`
+const globals=`
+uniform sampler2D daylight;
+uniform sampler2D shading;
+uniform sampler2D filteredLight;
+uniform sampler2D probes;
+uniform sampler2D masks;
+uniform sampler2D dapples;
+uniform float power;
+uniform float study;
+uniform float bulb;
+`
+
+// The roughness levels are prefiltered in linear radiance, then stored with a
+// cube root transfer. Reconstruct linear values before doing the final blend.
+const sampling=`
+vec3 captureLevel(vec2 uv,float level){
+ // 512 source columns, plus two wrap guards in each 514-column tile.
+ vec2 tc=vec2((uv.x*512.+1.)/1542.,(level+uv.y)/12.);
+ vec3 light=vec3(0.);
+ if(power>.0001){
+  vec3 p=texture2D(probes,tc).rgb;
+  light+=p*p*p*(24.*power*1.025);
+ }
+ if(power<.9999){
+  vec3 d=texture2D(probes,tc+vec2(1./3.,0.)).rgb;
+  light+=d*d*d*(2.*(1.-power)*1.32);
+ }
+ if(bulb>.0001){
+  vec3 b=texture2D(probes,tc+vec2(2./3.,0.)).rgb;
+  light+=b*b*b*(12.*bulb*.83);
+ }
+ return light;
+}
+vec3 localSpec(vec3 hit,float alpha,float choice){
+ vec3 probe=mix(vec3(-.84,1.15,.32),vec3(.28,1.29,-.88),choice);
+ vec3 v=normalize(hit-probe);
+ vec2 uv=vec2(atan(v.z,v.x)*.159154943+.5,clamp(asin(clamp(v.y,-1.,1.))*.318309886+.5,.002,.998));
+ float l=clamp(alpha/.165,.03,4.999)+choice*6.;
+ return mix(captureLevel(uv,floor(l)),captureLevel(uv,floor(l)+1.),fract(l));
+}
+vec3 roomReflection(vec3 pos,vec3 R, float alpha){
+ vec3 p=clamp(pos,vec3(-2.48,.01,-1.98),vec3(2.48,2.98,1.98));
+ vec3 wall=mix(vec3(-2.5,0.,-2.),vec3(2.5,3.,2.),step(vec3(0.),R));
+ vec3 d=abs(wall-p)/max(abs(R),vec3(.0001));
+ vec3 hit=p+R*min(min(d.x,d.y),d.z);
+ float choice=smoothstep(-1.09,-.084,pos.x);
+ vec3 captured=vec3(0.);
+ if(choice<1.)captured+=(1.-choice)*localSpec(hit,alpha,0.);
+ if(choice>0.)captured+=choice*localSpec(hit,alpha,1.);
+ // The tiny bulb uses an analytical lobe to sharpen the local reflection.
+ vec3 nearLamp=vec3(.681,1.147,-1.318)-pos;
+ float spec=pow(max(0.,dot(R,normalize(nearLamp))),mix(116.,6.,alpha))/
+            (.16+dot(nearLamp,nearLamp));
+ vec3 night=vec3(.014,.027,.041)*(.74+.25*R.y);
+ return captured+night+bulb*vec3(1.,.56,.2)*.55*spec;
+}
+`
+const readMaps=`
+ float bakedWeight=study*step(0.,lightCoord.x);
+ vec3 dataSample=texture2D(shading,lightCoord).rgb;
+ vec3 daySample=texture2D(daylight,lightCoord).rgb;
+ vec3 bounceDay=daySample*daySample*4.;
+ vec3 clothLight=vec3(0.);
+ if(power<.9999){
+  vec3 behind=texture2D(filteredLight,lightCoord).rgb;
+  clothLight=behind*behind*(.8*(1.-power));
+ }
+ float localAO=mix(1.,dataSample.r,bakedWeight);
+ float lampVisibility=mix(1.,dataSample.b,bakedWeight);
+ float bulbBounce=dataSample.g*dataSample.g*.5;
+`
+const sunMask=`
+ #if UNROLLED_LOOP_INDEX == 0
+ vec2 apertureUV=roomP.yz+(roomP.x+2.5)*vec2(.675,-.12);
+ float aperture=smoothstep(.8,.89,apertureUV.x)*(1.-smoothstep(2.54,2.66,apertureUV.x))*(1.-smoothstep(.94,1.09,abs(apertureUV.y+.32)));
+ // The colour mask is exactly zero beyond the aperture. Let Three skip
+ // the 8 blocker tests and up to 24 soft-shadow reads for those fragments.
+ // Keep the same mask and shader math for all light that reaches the room.
+ directLight.visible=directLight.visible&&(study<.5||(aperture>0.&&power>0.));
+ float penumbra=texture2D(dapples,vec2((apertureUV.x-.69)/2.,(apertureUV.y+1.38)/2.15),.6).r;
+ directLight.color*=mix(.35,aperture*(.965-.74*penumbra)*(1.-.42*smoothstep(.03,.69,apertureUV.y)),study);
+ #else
+ directLight.color*=mix(1.,localAO*.82+.09,study);
+ #endif`
+const pointMask=`
+ #if UNROLLED_LOOP_INDEX == 0
+ float cone=dot(directLight.direction,mat3(viewMatrix)*normalize(vec3(.333,.92,-.206)));
+ directLight.color*=lampVisibility*(.096+.904*smoothstep(.12,.84,cone));
+ #else
+ directLight.color*=mix(1.,(.25+.75*localAO)*(1.-bakedWeight*.73),study);
+ #endif`
+const diffuseLighting=`
+ vec3 nightFill=mix(vec3(.087,.112,.147),vec3(.024,.042,.06),power)*(.42+.58*localAO);
+ vec3 relit=power*bounceDay*vec3(1.53,1.453,1.4)+1.53*clothLight+
+   vec3(1.,.553,.24)*bulb*bulbBounce*2.17+nightFill;
+ float highLight=smoothstep(-1.,1.,roomP.x);
+ vec3 lampDelta=roomP-vec3(.67,1.12,-1.36);
+ float pool=exp(-2.27*dot(lampDelta,lampDelta));
+ relit+=vec3(.154,.077,.032)*bulb*pool*localAO;
+ relit+=power*vec3(.076,.054,.039)*(.44+.85*highLight)*localAO;
+ irradiance=mix(irradiance,PI*relit,bakedWeight);
+ iblIrradiance*=1.-bakedWeight*.97;
+`
+const specularLighting=`
+ if(study>.5){
+  vec3 R=inverseTransformDirection(reflect(-geometryViewDir,geometryNormal),viewMatrix);
+  radiance=roomReflection(roomP,R,material.roughness);
+  float grazing=1.-abs(dot(geometryNormal,geometryViewDir));
+  float metalGlint=pow(max(dot(R,normalize(vec3(-1.,.54,.28))),0.),12.);
+  radiance*=mix(.61,1.,smoothstep(.012,.076,roomP.y));
+  radiance+=power*metalnessFactor*vec3(1.,.81,.51)*(.057+.29*grazing+1.04*metalGlint);
+ }
+`
+const contacts=`
+ float occluding=localAO*(1.56-.56*localAO);
+ reflectedLight.indirectDiffuse*=mix(.1,1.,occluding);
+ reflectedLight.indirectSpecular*=mix(.075,1.,occluding);
+ reflectedLight.directDiffuse*=mix(.54,1.,occluding);
+ reflectedLight.directSpecular*=mix(.39,1.,occluding);
+`
+
+export function loadLightingMaps(){
+ // Split the two largest encoded maps from the HTML image queue.
+ return Promise.all([raw(dayUrl),raw(shadeUrl,true),raw(filteredUrl),raw(probeUrl,true),detailMap()])
+}
+export function installTransport(room,{power,study,bulb,dapples},[day,shade,filtered,probe,details]){
+ const {mapping}=room
+ if(baked.signature!==mapping.signature||probe.image.width!==1542||probe.image.height!==3072||[day,shade,filtered].some(t=>t.image.width!==mapping.width||t.image.height!==mapping.height)){
+  throw new Error('Lightmap layout mismatch. Rebuild the baked maps before packaging.')
+ }
+ const uniforms={...tintBinding(room),power,study,bulb,dapples:{value:dapples},daylight:{value:day},shading:{value:shade},filteredLight:{value:filtered},probes:{value:probe},masks:{value:details}}
+ const seen=new Set()
+ let mode='fixed'
+ room.shadowMode=next=>{
+  if(next===mode)return false
+  mode=next
+  for(const material of seen)material.needsUpdate=true
+  return true
+ }
+ room.root.traverse(o=>{
+  if(!o.isMesh||!o.material.isMeshStandardMaterial)return
+  markPart(o)
+  if(seen.has(o.material))return
+  const m=o.material;seen.add(m)
+  const type=finishType(m),edge=type==='walnut'||type==='binding'
+  const glossy=m.metalness>.12||type==='walnut'||m.roughness<.49
+  m.customProgramCacheKey=()=>mode+'_'+type+(glossy?'_gloss':'_matt')
+  m.onBeforeCompile=sh=>{
+   Object.assign(sh.uniforms,uniforms)
+   sh.vertexShader=inputs+'attribute float thermalZone; attribute vec2 atlasUv;\n'+(edge?'attribute vec4 margin; varying vec4 sides;\n':'')+
+    sh.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
+    roomP=(modelMatrix*vec4(transformed,1.)).xyz;zone=thermalZone;
+    lightCoord=atlasUv*vec2(1.,${(baked.width/baked.height).toFixed(9)});
+    surfUV=uv;
+    ${edge?'sides=margin;':''}`)
+   const lighting=T.ShaderChunk.lights_fragment_begin
+     .replace('getShadow( directionalShadowMap','apertureShadow( directionalShadowMap')
+     .replace('getDirectionalLightInfo( directionalLight, directLight );','$&\n'+sunMask+'\n')
+     .replace('getPointLightInfo( pointLight, geometryPosition, directLight );','$&\n'+pointMask+'\n')
+   sh.fragmentShader=inputs+globals+temperatureShader+(edge?'varying vec4 sides;\n':'')+(glossy?sampling:'')+
+    sh.fragmentShader.replace('#include <shadowmap_pars_fragment>','$&\n'+penumbra[mode])
+     .replace('#include <lights_physical_fragment>',layers[type]+readMaps+'\n$&')
+     .replace('#include <lights_fragment_begin>',lighting)
+     .replace('#include <lights_fragment_maps>','$&\n'+diffuseLighting+(glossy?specularLighting:''))
+     .replace('#include <aomap_fragment>','$&\n'+contacts)
+     .replace('#include <opaque_fragment>',(type==='damask'?backlight:type==='leaf'?leafLight:'')+`
+     if(roomP.z< -1.986 && roomP.y>.2 && roomP.x<1.45){
+       vec2 q=roomP.xy+vec2(1.27,-2.02);
+       float stripe=exp(-pow(abs(q.y+q.x*.675)*1.55,2.)-q.x*q.x*.98);
+       float leaf=texture2D(dapples,vec2((roomP.x+2.6)/4.,roomP.y/3.),2.63).r;
+       outgoingLight+=vec3(.61,.377,.102)*power*study*stripe*localAO*(.008+.29*leaf);
+     }
+     ${tintFragment}
+     #include <opaque_fragment>`)
+  }
+ })
+ room.transport={day,shade,filtered,probe}
+}

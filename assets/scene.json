@@ -1,0 +1,16 @@
+{
+  "width": 2560,
+  "height": 2264,
+  "area": 4367162,
+  "charts": 5196,
+  "signature": 1259347111,
+  "live": 1603,
+  "triangles": 213998,
+  "curtainTriangles": 22272,
+  "maps": 15,
+  "inputs": "2d1611637fe1f2d4fda19cc63fd7964f9e7b808bcce716f6621c5faa16ceb646",
+  "firstBounce": 512,
+  "secondBounce": 128,
+  "thirdBounce": 42,
+  "lampSamples": 48
+}

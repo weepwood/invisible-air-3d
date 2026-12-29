@@ -1,0 +1,143 @@
+// Fixed-step comparisons. Tolerances concern this model, not real appliances.
+import assert from 'node:assert/strict'
+import {World,step} from './src/physics.js'
+import {arc,orientation,rad} from './src/fan.js'
+import {gap,sill} from './src/thermal.js'
+const run=(settings={},n=120)=>{
+ const w=Object.assign(new World(),settings)
+ return advance(w,n)
+}
+function advance(w,n){
+ for(let i=0;i<n;i++)w.advance()
+ w.measure()
+ return w
+}
+const temp=(w,x=.731,y=1.55,z=-1.356)=>w.sample(x,y,z)[3]
+const speed=(w,point)=>Math.hypot(...w.sample(...point).slice(0,3))
+const show=(name,x)=>console.log(name,JSON.stringify(x,(_,v)=>typeof v==='number'?+v.toFixed(4):v))
+const fixed={lamp:0,cup:22,curtain:0}
+const low=run({...fixed,lamp:true,bulbPower:15}),lamp=run({...fixed,lamp:1,bulbPower:100}),dark=run(fixed)
+const on=temp(lamp),plate=lamp.thermal.bulb.temp,paper=lamp.thermal.page.temp
+assert(on>temp(low)+1&&temp(low)>temp(dark)+.2)
+assert(plate>on&&paper>dark.thermal.page.temp+1)
+lamp.lamp=0
+advance(lamp,120);advance(dark,120)
+assert(on>temp(lamp)&&temp(lamp)>temp(dark)+.5)
+assert(plate>lamp.thermal.bulb.temp&&lamp.thermal.bulb.temp>temp(lamp))
+assert(lamp.thermal.page.temp<paper&&lamp.thermal.page.temp>22)
+show('PASS lamp, page and residual heat',{plate,paper,on,off5:temp(lamp),control:temp(dark)})
+const fan=run({fan:3,angle:10,sweep:90,period:6},0)
+const fixedAt=orientation(fan).at(.736)
+const sides=[]
+for(let i=0;i<144;i++){
+ fan.advance()
+ const expected=45*Math.sin(2*Math.PI*fan.time/6)
+ assert(Math.abs(fan.yaw-expected)<1e-9)
+ const {dx,dy,dz}=fan.pose
+ assert(Math.abs(Math.hypot(dx,dy,dz)-1)<1.e-10)
+ if([35,107].includes(i)){
+  const along=fan.pose.at(.66),air=fan.sample(...along)
+  const dot=(dx*air[0]+dy*air[1]+dz*air[2])/Math.hypot(...air.slice(0,3))
+  assert(dot>.95)
+  assert(speed(fan,along)>speed(fan,fixedAt)+.6)
+  sides.push({yaw:fan.yaw,along:speed(fan,along),fixed:speed(fan,fixedAt),dot})
+ }
+}
+assert(sides.every(q=>q.along>1))
+show('PASS jet alignment, fixed probe, both extremes',sides)
+assert(fan.thermal.motor.temp>28)
+advance(fan,36)
+const heading=fan.yaw
+arc(fan,0);advance(fan,23);assert.equal(fan.yaw,heading)
+arc(fan,60);let oldYaw=fan.yaw
+for(let i=0;i<48;i++){
+ fan.advance();assert(Math.abs(fan.yaw-oldYaw)<=100*step+.001);oldYaw=fan.yaw
+}
+assert(Math.abs(fan.yaw)<=30.001)
+const motor=fan.thermal.motor.temp
+fan.fan=0;advance(fan,120)
+assert.equal(fan.yaw,oldYaw);assert.equal(fan.speed,0)
+assert(fan.thermal.motor.temp<motor&&fan.thermal.motor.temp>22.1)
+show('PASS stop, narrow arc, motor after cooling',{motor,off5:fan.thermal.motor.temp})
+const sun=run({lamp:false,cup:22}),surface=sun.thermal.floor.temp
+assert(surface>24&&sun.thermal.desk.temp>24&&sun.thermal.rug.temp>24)
+sun.curtain=0;sun.measure()
+assert.equal(sun.lit,0)
+assert.equal(sun.thermal.floor.temp,surface)
+advance(sun,96)
+assert(sun.thermal.floor.temp<surface&&sun.thermal.floor.temp>23)
+assert(sun.thermal.cloth.temp>24)
+show('PASS solar storage, shade and fabric',{floor:surface,after: sun.thermal.floor.temp,cloth:sun.thermal.cloth.temp})
+const human=run({...fixed,seated:1})
+const head=temp(human,.705,1.38,-.36),seat=human.thermal.seat.temp
+assert(head>24&&seat>24)
+human.seated=0;advance(human,96)
+assert.equal(human.thermal.person.flux,0)
+assert(human.thermal.seat.temp>22&&human.thermal.seat.temp<seat)
+assert(temp(human,.705,1.38,-.36)<head)
+show('PASS optional occupant and stored seat heat',{head,seat,after:human.thermal.seat.temp})
+const outside=[]
+for(const air of [14,36]){
+ for(const opening of [25,100]){
+  const w=run({window:opening,outside:air})
+  const ids=w.dust.filter(d=>d.state==='out')
+  assert(ids.length>0)
+  assert(ids.every(q=>q.x< -2.145&&q.y>sill&&q.y<sill+gap(w)&&Math.abs(q.z+.32)<1.022&&q.vx<0))
+  const lo=temp(w,-2.21,1.03,-.32),hi=temp(w,-2.21,1.54,-.32)
+  if(opening===100)assert(air>22?hi>lo+3:lo<hi-3)
+  outside.push({air,opening,lo,hi,n:ids.length})
+ }
+}
+show('PASS only the opened sash exchanges dust, and incoming height reverses',outside)
+const cold=run({window:100,curtain:0}),normal=run({window:100})
+assert(temp(cold,-2.21,1.03,-.32)>temp(normal,-2.21,1.03,-.32))
+const cool=run({lamp:0,cup:22}),hot=run({lamp:0,cup:90})
+assert(hot.cup<90&&hot.cup>22&&temp(hot,-.43,1.07,-1.085)>temp(cool,-.43,1.07,-1.085)+1)
+const radiate=run({heat:100})
+const r0=temp(radiate,-2.218,1.27,-.32)
+assert(r0>25)
+radiate.heat=0;advance(radiate,120)
+assert(temp(radiate,-2.218,1.27,-.32)<r0&&radiate.thermal.radiator.temp>22)
+show('PASS closed curtain, coffee and hot water radiator',{shield:temp(cold,-2.21,1.03,-.32),open:temp(normal,-2.21,1.03,-.32),water:hot.cup,r0,r1:temp(radiate,-2.218,1.27,-.32)})
+
+const {aim}=await import('./src/fan.js')
+const {readings,coordinates}=await import('./src/measurements.js')
+const lampA=run({...fixed,lamp:1,bulbPower:100})
+const lampB=run({...fixed,lamp:1,bulbPower:100})
+aim(lampA,'lamp',true);aim(lampB,'lamp',true)
+lampA.fan=3
+advance(lampA,120);advance(lampB,120)
+const series=(w,name,field='temp')=>readings(w.meters.at(w,name),field)
+const sent=series(lampA,'lamp'),still=series(lampB,'lamp')
+assert.deepEqual(sent.slice(0,121),still.slice(0,121))
+assert.equal(sent.length,241)
+assert(sent.at(-1)<still.at(-1)-4)
+assert(lampA.thermal.bulb.temp>49)
+assert(Math.abs(lampB.thermal.bulb.temp-lampA.thermal.bulb.temp)<1)
+show('PASS paired lamp experiment, identical preheat, local air temperature diverges',{blown:sent.at(-1),still:still.at(-1),bulb:lampA.thermal.bulb.temp,otherBulb:lampB.thermal.bulb.temp})
+const rotating=run({fan:3,sweep:120,angle:0,period:4},336)
+const axial=series(rotating,'axis','speed'),room=series(rotating,'fan','speed')
+assert.equal(axial.length,289)
+assert.equal(room.length,289)
+assert(Math.max(...room)-Math.min(...room)>.85)
+for(const [k,curve] of [['axis',axial],['fan',room]]){
+ const real=speed(rotating,coordinates(rotating,k))
+ assert(Math.abs(curve.at(-1)-real)<1.e-5)
+}
+const pos={x:.33,y:1.55,z:.09}
+const first=rotating.meters.at(rotating,'room',pos)
+assert.equal(first.count,1)
+advance(rotating,3)
+assert.equal(first.count,4)
+const changed=rotating.meters.at(rotating,'depth',{...pos,z:.12})
+assert.equal(changed.count,1)
+aim(rotating,'seat',false)
+for(let i=0;i<48;i++){
+ const yaw=rotating.yaw
+ rotating.advance()
+ assert(Math.abs(rotating.yaw-yaw)<=80/24+1.e-6)
+}
+assert.equal(rotating.yaw,35)
+assert.equal(rotating.angle,10)
+assert.equal(rotating.sweep,0)
+show('PASS rolling history, fixed and moving, new measurement at new depth, slew to chair',{low:Math.min(...room),high:Math.max(...room)})

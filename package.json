@@ -1,0 +1,14 @@
+{
+  "name": "invisible-air-3d",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "pages": "node build.mjs --pages",
+    "test": "node check.mjs && node particles-check.mjs && node sources-check.mjs && node surface-check.mjs && node grid-check.mjs"
+  },
+  "dependencies": {
+    "esbuild": "^0.25.10",
+    "three": "^0.180.0"
+  }
+}
