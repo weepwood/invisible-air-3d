@@ -4,6 +4,18 @@
 
 **[进入书房](https://weepwood.github.io/invisible-air-3d/) · [摇头、开窗与多热源同时运行](https://weepwood.github.io/invisible-air-3d/#demo-combined) · [下载离线版](https://github.com/weepwood/invisible-air-3d/releases/latest)**
 
+[![书房实际界面，三档风扇摇头、开窗和多热源同时运行](screenshots/combined.jpg)](https://weepwood.github.io/invisible-air-3d/#demo-combined)
+
+## 项目截图
+
+以下画面均截自运行中的网页。点击图片进入对应场景，按 F 进入沉浸模式。
+
+| 风扇摇头与送风轨迹 · 按 4 看近景 | 开窗与冷热对流 · 按 5 看窗边 |
+| :---: | :---: |
+| [![风扇近景，青色气流沿扇头方向移动](screenshots/fan.jpg)](https://weepwood.github.io/invisible-air-3d/#demo-sweep) | [![窗帘之间的上推窗与室外光线](screenshots/window.jpg)](https://weepwood.github.io/invisible-air-3d/#demo-heat) |
+| **台灯散热** | **热饮与杯口白雾** |
+| [![灯罩上方的暖色气流](screenshots/lamp.jpg)](https://weepwood.github.io/invisible-air-3d/#demo-lamp) | [![木桌上的热咖啡和随气流上升的白雾](screenshots/cup.jpg)](https://weepwood.github.io/invisible-air-3d/#demo-cup) |
+
 ## 试一试
 
 - 点风扇旁的「摇头」，观察青色尾迹如何随扇头移动。点风扇可调节档位、仰角和摇头范围。
