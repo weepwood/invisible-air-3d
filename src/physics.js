@@ -175,9 +175,13 @@ export class World{
   if(this.tick%6===0)this.measure()
  }
 }
-export function thermalGrid(world,fn){
+// Include a leaving cell for one interpolation interval. Zero denotes the
+// invisible endpoint only in the display data, never in the solver fields.
+export function thermalGrid(world,fn,interpolate=false){
  for(let k=0;k<fluid.length;k++){
-  const i=fluid[k],delta=world.t[i]-22
-  if(Math.abs(delta)>.39)fn(cx[i],cy[i],cz[i],delta,world.D[i]-22)
+  const i=fluid[k],delta=world.t[i]-22,old=world.D[i]-22
+  const current=Math.abs(delta)>.39,previous=Math.abs(old)>.39
+  if(current||interpolate&&previous)
+   fn(cx[i],cy[i],cz[i],current?delta:0,previous||!interpolate?old:0)
  }
 }

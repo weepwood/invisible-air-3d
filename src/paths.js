@@ -61,8 +61,10 @@ function strokeBatch(root,count,name,alpha,lag,tracked=false){
     float fade=style.w>1.5?1.:(style.w==0.?windFade:heatFade);
     opacity=style.y*fade*smoothstep(.085,.45,-p.z);
     vec3 neutral=vec3(.382,.914,.90);
+    // -2 is a neutral heat sample. Zero selects the wind layer.
+    float tint=style.w< -1.5?0.:abs(style.w);
     ink=style.w>1.5?vec3(1.,.718,.208):
-        mix(neutral,style.w<0.?vec3(.276,.664,1.):vec3(1.,.566,.19),abs(style.w));
+        mix(neutral,style.w<0.?vec3(.276,.664,1.):vec3(1.,.566,.19),tint);
    }`,
   fragmentShader:`
    varying vec3 ink;
@@ -109,8 +111,9 @@ function strokeBatch(root,count,name,alpha,lag,tracked=false){
    pair(priorTangent,a[right]-a[left],a[right+1]-a[left+1],a[right+2]-a[left+2])
    pair(pos,a[p],a[p+1],a[p+2])
    pair(tangent,a[hi]-a[lo],a[hi+1]-a[lo+1],a[hi+2]-a[lo+2])
-   style.setXYZW(cursor++,-1,intensity,width,thermal)
-   style.setXYZW(cursor++,1,intensity,width,thermal)
+   const tint=t.tints?t.tints[idx]||-2:thermal
+   style.setXYZW(cursor++,-1,intensity,width,tint)
+   style.setXYZW(cursor++,1,intensity,width,tint)
   }
  }
  function finish(){
@@ -132,7 +135,8 @@ function strokeBatch(root,count,name,alpha,lag,tracked=false){
  }
  return {mesh,begin,push,finish,resize}
 }
-function path(){return {xyz:new Float32Array(historySize*3),next:0,length:0,life:0,age:0,span:1,wait:0,x:0,y:0,z:0,scale:1,temperature:22,speed:0}}
+function path(thermal=false){return {xyz:new Float32Array(historySize*3),tints:thermal?new Float32Array(historySize):null,next:0,length:0,life:0,age:0,span:1,wait:0,x:0,y:0,z:0,scale:1,tint:0,speed:0}}
+const heatTint=temp=>Math.tanh((temp-22)*.56)
 function append(t,x,y,z){
  const k=t.next*3
  t.xyz[k]=t.x=x;t.xyz[k+1]=t.y=y;t.xyz[k+2]=t.z=z
@@ -258,7 +262,7 @@ function tips(root,alpha,lag){
  }
 }
 export function pathSystem(root,alpha,lag){
- const traces=Array.from({length:windCount+heatCount},path)
+ const traces=Array.from({length:windCount+heatCount},(_,i)=>path(i>=windCount))
  const lines=strokeBatch(root,traces.length,'Air currents',alpha,lag),glints=tips(root,alpha,lag)
  const trajectory=strokeBatch(root,1,'Selected particle path',alpha,lag,true)
  const record=path(),v0=new Float32Array(4),v1=new Float32Array(4)
@@ -339,7 +343,13 @@ export function pathSystem(root,alpha,lag){
    w.sample(x+v0[0]*step*.5,y+v0[1]*step*.5,z+v0[2]*step*.5,v1)
    const nx=x+v1[0]*step,ny=y+v1[1]*step,nz=z+v1[2]*step
    if(!inside(nx,ny,nz)){t.length=0;continue}
-   t.speed=Math.hypot(v1[0],v1[1],v1[2]);t.temperature=v1[3]
+   t.speed=Math.hypot(v1[0],v1[1],v1[2])
+   if(thermal){
+    // The birth point precedes the first midpoint. Reuse both samples and
+    // write the same ring slot as append(), including after wraparound.
+    if(t.length===1)t.tints[0]=heatTint(v0[3])
+    t.tints[t.next]=t.tint=heatTint(v1[3])
+   }
    append(t,nx,ny,nz);t.age++
   }
  }
@@ -370,7 +380,7 @@ export function pathSystem(root,alpha,lag){
    const t=traces[i]
    if(t.length<2)continue
    const age=Math.min(1,t.age/6,(t.life-t.age)/9)
-   const tint=thermal?Math.tanh((t.temperature-22)*.56):0
+   const tint=t.tint
    const bright=thermal?Math.abs(tint)*.95*look.heat/100:.42+.39*Math.min(1,t.speed*2.8)
    const alpha=age*bright*Math.min(1,t.speed*19)
    if(alpha<.012)continue
@@ -384,7 +394,7 @@ export function pathSystem(root,alpha,lag){
   }
  }
  function checkpoint(){
-  const saved=traces.map(t=>({...t,xyz:t.xyz.slice()}))
+  const saved=traces.map(t=>({...t,xyz:t.xyz.slice(),tints:t.tints&&t.tints.slice()}))
   // The next world receives a new ring via clear(). Keep the detached
   // ring for undo rather than copying the whole room history on the UI thread.
   const previous={seed,fan,power,windowOpen,history,bulb,chair}

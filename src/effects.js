@@ -73,7 +73,11 @@ void main(){
   // Tighten the area of faint Gaussian heat splats. Preserve the original
   // falloff and radius in the fragment shader. Only drop the footprint
   // below a fraction of one display level, not physical grid samples.
-  float peak=abs(fleck.y)*fleck.z*(.17+.83*smoothstep(.08,.83,abs(fleck.y)));
+  // Keep the active endpoint's footprint during a threshold fade. Otherwise
+  // the small-splat cutoff removes the faint half of the transition.
+  float amplitude=abs(fleck.y);
+  if(amplitude>0.&&(effect.y==0.||effect.w==0.))amplitude=abs(effect.y+effect.w);
+  float peak=amplitude*fleck.z*(.17+.83*smoothstep(.08,.83,amplitude));
   float edge=min(1.,.016+.00075/max(peak,.00001));
   float span=min(1.,2.*sqrt(max(0.,-log(edge)/17.)));
   if(span<.01)gl_Position=vec4(3.,3.,3.,1.);
@@ -226,15 +230,17 @@ export function effects(scene,sash){
   // The field may have been hidden for several ticks.
   if(layers.heat&&(heatTick!==w.tick||level!==look.heat)){
    heatCount=0;level=look.heat;heatTick=w.tick
+   // Keep the active-cell readout independent of fading predecessors.
+   let drawn=0
    thermalGrid(w,(x,y,z,d,old)=>{
-    heat.where.setXYZ(heatCount,x,y,z)
-    const t=Math.tanh(d*.164)
-    heat.style.setXYZW(heatCount++,401,t,.00122*look.heat,Math.abs(old)>.39?Math.tanh(old*.164):t)
-   })
-   heat.done(heatCount)
+    if(d)heatCount++
+    heat.where.setXYZ(drawn,x,y,z)
+    heat.style.setXYZW(drawn++,401,Math.tanh(d*.164),.00122*look.heat,Math.tanh(old*.164))
+   },true)
+   heat.done(drawn)
   }
   counts.heat=layers.heat?heatCount:0
-  heat.object.visible=counts.heat>0
+  heat.object.visible=layers.heat&&heat.object.geometry.drawRange.count>0
  }
  function checkpoint(){
   const times=births.slice(),resume=paths.checkpoint(),restoreMist=steam.checkpoint()

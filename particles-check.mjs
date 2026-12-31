@@ -121,6 +121,85 @@ for(const k of all)assert.equal(alpha(k),1)
 assert.equal(still.tick,0)
 console.log('PASS • paused fades • instant motion opt-out • smooth reversal • no geometry uploads')
 
+// One fluid cell crosses the display threshold in both directions. The
+// signed endpoints drive the existing lag uniform, even for the last exit.
+{
+ const room=new World(),engine=effects(new T.Scene())
+ const view={w:room,look:{...natural,steam:false},layers:{dust:false,wind:false,heat:true}}
+ const field=engine.root.getObjectByName('Temperature field')
+ const {effect,position}=field.geometry.attributes
+ const cell=20+40*12+960*16
+ room.t.fill(22);room.D.fill(22)
+ for(const sign of [-1,1])for(const [old,current] of [[.38,.4],[.4,.38],[.38,.38],[.8,.9]]){
+  room.tick++
+  room.D[cell]=22+sign*old;room.t[cell]=22+sign*current
+  const drawn=old>.39||current>.39
+  let versions
+  for(const mix of [0,.25,.5,.75,1]){
+   engine.draw(view,0,1440,900,0,mix)
+   assert.equal(field.visible,drawn)
+   assert.equal(field.geometry.drawRange.count,+drawn)
+   assert.equal(engine.counts.heat,+(current>.39))
+   versions??=[position.version,effect.version]
+   assert.deepEqual([position.version,effect.version],versions)
+   if(!drawn)continue
+   const lag=engine.lag.value
+   const value=effect.getY(0)*(1-lag)+effect.getW(0)*lag
+   const mapped=d=>d>.39?Math.tanh(.164*sign*d):0
+   assert(Math.abs(value-((1-mix)*mapped(old)+mix*mapped(current)))<2e-7,'Thermal threshold interpolation')
+  }
+ }
+ console.log('PASS • warm and cold threshold entry and exit • stable interpolation buffers')
+}
+
+// A uniform moving stream alternates warm, cold and neutral. Its head is
+// warm on the inspected ticks. Use the ribbon indices to isolate births.
+{
+ const room=Object.assign(new World(),{lamp:false,cup:22}),engine=effects(new T.Scene())
+ const view={w:room,look:{...natural,steam:false,trail:1.5},layers:{dust:false,wind:false,heat:true}}
+ const lines=engine.root.getObjectByName('Air currents').geometry
+ const {style,position,prior}=lines.attributes
+ const temp=tick=>[24,20,22][tick%3]
+ room.sample=(x,y,z,out=[])=>{
+  out[0]=.12;out[1]=out[2]=0;out[3]=temp(room.tick);return out
+ }
+ const step=()=>{room.tick++;room.time=room.tick/24;engine.advance(room)}
+ const draw=()=>engine.draw(view,0,1440,900,0)
+ function check(){
+  draw()
+  let long=0,born=0
+  const ix=lines.index.array
+  for(let k=0;k<lines.drawRange.count;){
+   const start=ix[k]
+   let last=start
+   do{last+=2;k+=6}while(k<lines.drawRange.count&&ix[k]===last)
+   const fresh=prior.getX(start)===position.getX(start)
+   if(fresh&&last===start+2)born++
+   if(last-start===72&&!fresh)long++
+   for(let j=start;j<=last;j+=2){
+    const tick=room.tick-(last-j)/2+(fresh&&j===start?1:0)
+    const tint=Math.fround(Math.tanh((temp(tick)-22)*.56))
+    // Zero is reserved for wind. A neutral heat sample still uses heatFade.
+    for(const edge of [j,j+1])assert.equal(style.getW(edge),tint||-2,'Thermal history at tick '+tick)
+   }
+  }
+  assert(long>0&&born>0,'Expected wrapped and newborn ribbons')
+ }
+ for(let i=0;i<120;i++)step()
+ check()
+ const size=style.updateRanges[0].count,saved=style.array.slice(0,size)
+ const restore=engine.checkpoint(),tick=room.tick
+ engine.clear()
+ for(let i=0;i<48;i++)step()
+ room.tick=tick;room.time=tick/24;restore();draw()
+ assert.deepEqual(style.array.slice(0,size),saved)
+ engine.clear();room.tick=0
+ for(let i=0;i<120;i++)step()
+ check()
+ assert.deepEqual(style.array.slice(0,size),saved)
+ console.log('PASS • per-sample thermal colours • hidden history, wrap, rebirth, undo and reset')
+}
+
 // A selected sample's ticks stay on the ring-buffer path through wraparound.
 const point=still.dust[0]
 Object.assign(point,{x:0,y:1,z:0})

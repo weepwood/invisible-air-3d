@@ -2,41 +2,42 @@
 
 ## 1. 当前总目标与验收标准
 
-按 `REALISM.md` 逐项提升单文件离线书房的真实感。**04 杯口白雾已完成实现和数值复核，下一项为 05 热场与轨迹。** 05 要让格点进出温差阈值时平滑淡入淡出，热迹按历史温度逐段着色，保持选中浮尘的真实历史、物理和场景几何一致。04 的浏览器画面未验证。
+按 `REALISM.md` 逐项提升单文件离线书房的真实感。**05 热场与轨迹已实施并通过数值复核，下一项为 06 表面材质。** 06 要分离印刷颜色与微表面响应，按木纹、帘布纤维与书脊金箔控制细节，在同机位同曝光下量化掠视高光和远景稳定性，保持几何、物理、粒子及无关材质无预期外漂移。05 的浏览器画面未验证。
 
 ## 2. 已完成改动清单
 
-- 本轮复核时 `main` 与本地 `origin/main` 同指 `1b46ed6`，已含 01 浮尘窗格遮挡、02 光束与帘面遮挡。03、04 仍在工作区，未提交、未推送。**保留未跟踪的 `src/lamp.js`**，直接导出 HEAD 会漏掉 03、04。
-- 03 台灯散射的 `src/lamp.js` 统一 `lampPosition`、`lampSpill()` 和 `lampMaskGLSL`。`src/lighting.js` 的 `light()`、`src/transport.js` 的 `roomReflection()` 和 `src/effects.js` 的 `drawDust()` 共用灯位与光锥。发热量与照明独立。
-- 04 的 `src/mist.js` 在 `plume().advance()` 中按局部温差、风速和归一化年龄累积 `loss`，错开三股雾的卷吸相位，按位移扩展宽度。`draw()` 衰减 α，重生清除旧损失，`checkpoint()` 保存并恢复历史。保留 3 × 44 粒的出生顺序。`src/effects.js` 的 `cloud()` 仅将白雾改为普通透明度混合。
-- `particles-check.mjs` 保留 03 灯光扫描，新增 04 五档杯温、环境升温、持续风、混合方式和重置断言，扩展阵风宽度与撤销样式对照。本轮复核未改动源码或测试，补齐了 `REALISM.md` 的“04 实施与验收”和本文的 05 开场白。
+- 本轮核对时，`main` 与本地 `origin/main` 同指 `96b7acd`，已含 01–04，`src/lamp.js` 已跟踪。05 的四个文件仍在工作区，未提交、未推送。本轮复核未再改动这四个文件，补齐了 `REALISM.md` 的 05 标记、量化结果与复测说明，并更新本文。
+- `src/physics.js` 的 `thermalGrid(world,fn,interpolate=false)` 保持默认读数，绘制时可同时取当前和上一步超过 ±0.39 °C 的格点，阈内显示端点置零。未改动 `World.solve()` 或 `World.advance()`。
+- `src/effects.js` 的 `draw()` 分开统计当前超阈格点和实际提交点。热场顶点着色器用已有 `lag` 插值，单端退入阈内时保留非零端的圆片范围，避免过早裁掉。
+- `src/paths.js` 的 `pathSystem().advance()` 在 `append()` 对应的槽位记录热迹起点与后续中点温度映射色值。`strokeBatch().push()` 逐点写入两侧 `style.w`，−2 表示中性热样本，0 留给风迹。`checkpoint()` 深拷贝热迹历史。选中浮尘仍走原有按 ID 记录的位置历史。
+- `particles-check.mjs` 新增冷暖双向跨阈与插帧缓存、热迹逐点颜色与隐藏推进、回绕、重生、撤销、重置回归。05 的运行时改动与测试已一起复核。
 
 ## 3. 已运行验证与真实结果
 
-在独立临时副本复跑。改前副本含 03，和当前 `src/` 仅差 `mist.js`、`effects.js`。Node 24.22.1 使用项目离线页内的 Three.js r180，构建使用缓存 esbuild 0.28.2。完整前后表与限制见 `REALISM.md` 第 04 节。
+改前取 `96b7acd`，改后取含 05 的工作区。两者在独立临时副本中运行。完整前后表、取样条件和浏览器复测命令见 `REALISM.md` 第 05 节及文末。
 
-- `npm test` 六项通过，含 9 组粒子回归和 JS/Wasm 960 步 12 个检查点。另在工作区临时加载 r180 核心类运行 `particles-check.mjs`，9 组通过。03 单跑新增五档断言如期报 `Hotter droplets should remain visible longer`。改动的 JS/MJS 文件 `node --check` 与 `git diff --check` 通过。
-- 闭帘开灯、空气 24 °C、无风。33、34 °C 不出雾。35、68、90 °C 在 1 秒时的粒子 α 总和依次为 0.006829、0.418422、0.876805，加权质心高度为 1.02490、1.08760、1.13525 m。首粒从出生至峰后低于峰值 10% 分别为 1.667、2.000、2.125 秒。68 °C 持续横风 0.8 m/s 时 α 总和降到 0.281781，质心向下风移动 78.6 mm，消散缩至 1.583 秒。α 总和与 CPU 叠加估算不能代表最终像素。
-- 临时对照 `combined` 192 步 266 帧，35,112 个白雾样本与独立 Float32 计算最大差为 0，其他五层无预期外漂移。另测隐藏期间阵风、撤销后继续推进、冷却后续杯，163 次可见状态的位置、前一步位置和样式一致。
-- `node solver-check.mjs ../before/src/physics.js` 720 步 10 个检查点逐位相同。`node stress-check.mjs` 通过 120 模拟秒。`node sash-check.mjs` 五档浮尘、光束、帘面错判合计分别为 27、213、254，与 03 一致。
-- Node 模拟图片与 Canvas，两版 234 个网格、245,752 个三角形、178,823 个顶点、1,209 份属性的展开摘要和世界矩阵一致，图集签名 1259347111。场景指纹、网格内核摘要与单脚本语法均通过。
-- 两版临时副本执行 `npm run build`，`baseline-check.mjs` 核对 HTML 7,379,015 → 7,379,232 B（+217 B），gzip-9 5,168,979 → 5,169,093 B（+114 B）。首次标记 1,631,180 B，同一模拟步内仅插帧 0 B，后 96 步平均 1,727,840.54 B/步，两版一致。
-- 交换加载顺序各测一组。白雾推进与绘制每轮 960 步，11 轮中位数 0.07174 → 0.07903、0.07145 → 0.07791 ms/步。整场动态几何准备 9 轮中位数 1.961 → 2.154、2.079 → 1.930 ms/步，方向不稳定。
-- 上一轮临时副本 `npm ci` 下载 three 报 `EPERM`。本轮工作区仍缺锁定依赖，未验证 esbuild 0.25.10 正式构建。Playwright Core 1.55.1 复跑 Chromium 几何、播放、像素及 Chromium/WebKit 的 `browser-check.cjs` 均在启动时报 `browserType.launch: Executable doesn't exist`，缺 Chromium headless shell 1193 和 WebKit 2203。**浏览器画面未验证**，真实离线启动、WebGL 编译、FPS 和 GPU 耗时未测。
+- 两版 `npm test` 六项通过，05 含 11 组粒子回归。两组新断言在 04 上分别报 `Thermal threshold interpolation` 和 `Thermal history at tick 92`，05 通过。四个 JS/MJS 文件的 `node --check` 和 `git diff --check` 通过。
+- 两种符号、9 组端点、每组 101 个插帧进度，合计 1,818 次。温差绝对值从 0.38 到 0.40 °C 时，五档中心 α 由 04 的恒定 0.00113633 变为 0、0.00028408、0.00056816、0.00085225、0.00113633。退出时由全零变为逆序。此为 CPU 公式估算。匀速冷热交替试验第 120 步，5,337 点由全暖变为冷 1,692、中性 1,784、暖 1,861。
+- 临时 `combined` 对照 192 步 266 帧。877,512 个热场样本与 973,532 个热迹中心点符合独立参考，六层无预期外漂移，含选中浮尘 4,953 段。另测中途隐藏、切换世界、撤销后继续，129 次有效属性和索引一致。
+- `node solver-check.mjs ../before/src/physics.js` 720 步 10 个检查点逐位一致，JS/Wasm 960 步 12 个检查点一致。`node stress-check.mjs` 通过 120 模拟秒。`node sash-check.mjs` 五档错判合计仍为浮尘 27、光束 213、帘面 254。
+- Node 模拟图片与 Canvas。两版均为 234 个网格、245,752 个三角形、178,823 个顶点、1,209 份属性。展开属性和世界矩阵摘要、122 组固定与播放材质程序源码相同。图集签名 1259347111，场景指纹与网格内核摘要通过。
+- 临时副本 `npm run build`、`ROUNDS=9 node baseline-check.mjs dist/Invisible-Air-3D.html ../before/src/effects.js`，交换加载顺序复测。HTML 7,379,232 → 7,379,843 B（+611 B），gzip-9 5,169,093 → 5,169,369 B（+276 B）。单内联脚本语法、8 张 WebP、唯一 Wasm 通过。含物理、历史与几何的 CPU 中位数 6.465 → 6.606、6.668 → 6.737 ms/步。
+- 热迹历史数组增加 39,688 B，每份检查点另增同量。第 96 步读数 3,289 个温度点，绘制 3,301 点。首次更新标记 1,631,516 B（+336 B），同一步仅插帧 0 B，后续 96 步均值 1,728,198.42 B/步（+357.875 B/步）。
+- 临时副本 `npm ci` 报 `EPERM`。本轮用 Node 24.22.1、项目离线页内的 Three.js r180 和缓存 esbuild 0.28.2。锁定版 esbuild 0.25.10 正式构建未复测。Playwright Core 1.55.1 运行 Chromium 的 `geometry-check.cjs`、`playback-check.cjs`、`pixel-check.cjs` 及 Chromium/WebKit 的 `browser-check.cjs`，均报 `browserType.launch: Executable doesn't exist`，缺 Chromium headless shell 1193 和 WebKit 2203。另试本地 Chrome headless shell 报 `shutdown: Operation not permitted (1)`。**浏览器画面未验证**，未测真实离线启动、WebGL 编译、FPS 或 GPU 耗时。
 
 ## 4. 未完成事项与下一步第一条指令
 
-1. 先运行 `git status --short --branch`，核对 `REALISM.md` 和工作区。将含 01–04 的当前源码、未跟踪的 `src/lamp.js`、测试及构建输入复制到独立临时目录作为 05 改前基线。不要直接用 `1b46ed6` 作对照。
-2. 阅读 `src/physics.js` 的 `thermalGrid()`、`src/effects.js` 的 `draw()` 和热场着色器、`src/paths.js` 的 `append()`、`strokeBatch()`、`pathSystem()` 及 `particles-check.mjs`。先覆盖相对 22 °C 偏差跨越 ±0.39 °C 的两个方向、插帧端点、热迹历史颜色、回绕与重生。保留选中浮尘轨迹和求解器读数。
-3. 实施 05 并复跑粒子、物理、几何、`playback-check.cjs` 和 `baseline-check.mjs`。分开记录预期变化与异常，量化历史内存、更新字节、CPU 和单页增量。更新两个文档，交接 06 材质微观细节。
+1. 先运行 `git status --short --branch` 和 `git diff --stat`，确认 05 是否仍在工作区。将含 01–05 的实际源码、测试和构建输入复制到独立临时目录，留作 06 改前基线。若仍指向 `96b7acd`，直接导出 HEAD 会漏掉 05。
+2. 阅读 `src/model.js` 的 `createRoom()`、`src/finishes.js` 的 `detailMap()`、`finishType()`、`layers`，以及 `src/transport.js` 的 `installTransport()`、`customProgramCacheKey` 和 `onBeforeCompile`。先记录木材、书脊、帘布与无关材质的固定和播放程序差异，确认凹凸贴图、UV、粗糙度与金箔掩码的实际来源。优先在运行时着色器内实施 06。
+3. 用同机位、同曝光量化近景高光与远景闪烁，检查图鉴、热染色和 GLB 导出。复跑物理、粒子、几何、播放及单页基线，区分预期材质变化与其他漂移。更新两个文档，交接 07 曝光与色调。
 
-**05 可复制开场白**
+**06 可复制开场白**
 
-> 请先读项目根目录 HANDOFF.md 和 REALISM.md，保留已实施的 01–04 及未跟踪的 src/lamp.js，以含 04 的工作区副本为基线。本轮实施第 05 项热场与轨迹，让热场格点跨越 ±0.39 °C 温差阈值时双向平滑淡入淡出，按历史温度逐段着色热迹，保持选中浮尘的真实历史。量化阈值两端与插帧的透明度、沿线颜色，检查回绕、重生、暂停、撤销与重置。复跑粒子、物理、几何、播放与单页基线，核对无关图层无漂移，汇报内存、更新字节、体积和耗时变化。更新 REALISM.md 和 HANDOFF.md，写好 06 的开场白。浏览器画面未验证请明确标注。合并命令控制轮数，不派子代理、不提交、不推送、不改发布资产与 docs/。
+> 请先读项目根目录 HANDOFF.md 和 REALISM.md，保留已实施的 01–05，以含 05 热场与轨迹的实际工作区副本为基线。本轮实施第 06 项表面材质，分离印刷颜色与微表面响应，按木纹、帘布纤维、书脊金箔限定凹凸和粗糙度扰动。固定桌面与风扇机位的曝光，量化掠视高光和远景稳定性，核对图鉴、热染色、GLB 导出及无关材质，复跑几何、物理、粒子、播放与离线单页基线，记录体积与耗时。更新 REALISM.md 和 HANDOFF.md，写好 07 开场白。浏览器画面未验证请明确标注，区分 CPU 估算与实测。合并命令控制轮数，不派子代理、不提交、不推送、不改发布资产与 docs/。
 
 ## 5. 关键约束与已排雷结论
 
-- 不派子代理，不提交、不推送，不改 `docs/`、发布资产或锁文件。不运行 `npm run pages` 或重烘焙。不要绕过 `bake/config.mjs` 和网格内核校验。临时包仅作同环境增量度量。
-- `model.js` 的随机种子在模块级。渲染几何按启动顺序调用 `indexRigid()`，独立导出烘焙几何要用新的模块实例。重复调用同一实例的 `createRoom()` 会消耗前一次的随机序列。
-- 优先使用锁定依赖。`ANALYSIS.md` 第 7 节的最小 r180 类集可运行粒子检查，`sash-check.mjs` 和场景几何还需要其他类。复核时的临时脚本和构建物未纳入仓库，下轮以实际工作区为准。
-- 目前 `thermalGrid()` 只提交当前值超阈的格点，`draw()` 对旧值未超阈的格点用当前值替代。热迹目前按最新温度统一着色，`checkpoint()` 深拷贝了 `xyz`。新增历史数组时同步核对快照、隐藏图层下的推进和重生索引。
+- 不派子代理，不提交、不推送，不改 `docs/`、发布资产或锁文件。不运行 `npm run pages`，不重烘焙。不要绕过 `bake/config.mjs` 和网格内核校验。`src/model.js`、`src/charts.js` 和 `package-lock.json` 等均在烘焙指纹内。
+- 木材为 `walnut`，贴图书脊为 `embossed`，皮革使用 `binding`，帘布为 `damask`。避免把书脊的金箔逻辑套到皮革。注意固定与播放着色器缓存、共享材质和图鉴模式，GLB 不携带运行时自定义着色器。
+- `model.js` 随机种子在模块级。渲染几何按启动顺序调用 `indexRigid()`，独立导出烘焙几何要用新模块实例。重复调用同一实例的 `createRoom()` 会消耗前次的随机序列。
+- 优先用锁定依赖。`ANALYSIS.md` 第 7 节的最小 r180 类集可运行粒子检查，整室材质、几何和构建还需其他类及附加模块。临时验证脚本和产物未纳入仓库。现有 `docs/index.html` 仅供读取依赖，不能代表含 05 的改前包。
