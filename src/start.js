@@ -61,7 +61,7 @@ async function boot(){
  ])
  stage='scene'
  scene.add(room.root)
- const adjust=light(scene,renderer,room,maps),fx=effects(scene)
+ const adjust=light(scene,renderer,room,maps),fx=effects(scene,room.sash)
  const backdrop=retainedRoom(renderer,scene,camera,fx)
  shadowCasters(renderer,scene,room)
  const orbit=new OrbitControls(camera,canvas)

@@ -1,57 +1,37 @@
-# invisible-air-3d 任务交接单
+# 午后书房真实感交接
 
 ## 1. 当前总目标与验收标准
 
-按 `ANALYSIS.md` 推进首版打磨。A2 已消除浮尘亮度变化对四组无关缓冲区的更新标记，A3 已使默认烘焙的清单和求解器实参与发布配置 512/128/42/48 一致。A4 已按缺少浏览器时的验收口径完成发布页体积拆分、可重复的 Node 计时与缓冲区统计，并验证轨迹优化前后数据相同。A5 已完成启动兼容与键盘冲突修复。Node 下缺失 API 时排布签名保持 1259347111，原生控件空格不会触发播放。真实浏览器启动、原生键盘行为、帧率、GPU 成本和完整书房烘焙仍待验证。
+保持单文件离线交付，按 `REALISM.md` 提升建模、光影与物理真实感。01 浮尘窗格遮挡、02 光束与帘面遮挡已在工作区实施。三者应按实际上下窗扇统一投影，五档开度的射线误差受控，02 相对 01 的几何、物理及粒子数据无预期外漂移。下一项为 03 台灯散射。
 
 ## 2. 已完成改动清单
 
-- 本地基线为 `main` 的 `e9b69f4`。以下工作均保留在工作区，未提交或推送。
-- A2（第一轮）在 `particles-check.mjs` 加入组合场景单参数回归。`src/effects.js` 的 `draw()`、`drawDust()`、`burst()` 和 `checkpoint()` 分开处理浮尘、白雾、热场刷新与恢复。`src/paths.js` 的 `display()`、`lift()` 分开处理轨迹、亮点和选中路径。`src/mist.js` 的 `draw()` 去掉尺寸参数，缩放改为独立更新着色器参数。
-- A3（第二轮）在 `bake/scene.mjs` 将首轮采样唯一默认值改为 512，限制在 C++ 有符号 32 位整数可表示的范围内，保留最小值 6。`bake/run.sh` 读取本次 `cache/scene.json` 的 `firstBounce` 传给 `cache/baker`。保留 `SAMPLES` 与 `THREADS` 覆盖。未改变 C++ 公式和场景指纹算法。
-- `README.md` 新增烘焙工具、发布核对、低采样预览与资产覆盖说明。本轮未改这些烘焙文件。
-- A4（2027-01-01）新增 `baseline-check.mjs` 和 `package.json` 的 `baseline` 入口。`inventory()` 核对 HTML、WebP 和内核，`monitor()` 统计版本改变的属性与索引，`measure()` 测 `combined` 预跑、暂停调尾迹和连续步。支持另一份效果模块交替对照，缺 Three.js 时自动退到纯物理。
-- A4 在 `src/paths.js` 的 `strokeBatch()` 增加 `pair()`，`push()` 对轨迹两边共享位置和切线计算。未改变顶点布局、样本、索引、绘制顺序或 A2 缓存条件。`particles-check.mjs` 验证历史回绕后左右边的当前及前一步位置和切线。`ANALYSIS.md` 第 4 节为数据及 Top 3 热点，第 7 节含复测步骤。
-- A5（2027-01-01）在 `src/start.js` 最先引入 `src/compat.js`。后者为缺少的 `findLast`、`Object.fromEntries`、图片 `decode()` 及媒体查询补回退。`watchMotion()` 兼容旧式监听，`watchPanels()` 在缺 `ResizeObserver` 时捕获详情展开。`startupFailure()`、`src/index.html`、`src/style.css` 增加静态提示、分类错误和重试按钮。没有修改烘焙指纹覆盖的模型和排布文件。
-- `src/keyboard.js` 的 `nativeKey()` 供 `src/ui.js` 和 `src/popups.js` 共用，避免控件按键、浏览器组合键和输入法触发快捷键。`src/trend.js` 的 `drawChart()` 用下标取末项。`compat-check.mjs` 加到 `package.json` 的默认测试首项，`map-check.cjs` 和 `interact-check.cjs` 增加浏览器端回归。`ANALYSIS.md` 第 4、5、6、7 节已记录状态和复测方法。
+- `main` 基线 `0c0e1b4` 已包含推送的 A2–A5。01、02 均未提交，保留整个工作区，包括未跟踪的 `REALISM.md`、`src/sash.js`、`sash-check.mjs`。
+- 01 在 `src/start.js` 的 `boot()` 把 `room.sash` 交给 `src/effects.js` 的 `effects()`，仅读取显示高度。单独移动窗扇时只标记浮尘样式。`particles-check.mjs` 已有暂停、上下扇、半影和缓冲版本回归。
+- 02 新增 `src/sash.js`，集中窗扇平面、横竖杆宽厚、日光方向与软边参数。`src/effects.js` 的 `drawDust()` 使用 `windowLight()`。体积光与帘面共用 `windowLightGLSL`。
+- `src/lighting.js` 的 `light()` 与 `adjust()` 让光束和帘布共用 `sashY`，从实际下扇位置刷新。`src/transport.js` 的 `installTransport()` 只给帘布注入遮挡函数及高度。`src/finishes.js` 的 `backlight` 用世界位置求透射权重。普通表面保留原实时阴影。
+- `sash-check.mjs` 新增独立的五档三角形射线、着色器拼接与状态检查。`REALISM.md` 更新 02 结果和正式复测步骤。`HANDOFF.md` 更新交接。
 
 ## 3. 已运行验证与真实结果
 
-### A5
-
-- 改前缺失 API 复现 `TypeError: i.decode is not a function` 和 `TypeError: shelves.findLast is not a function`。临时加载发布页 r180 类及 RoundedBoxGeometry，使用当前源码和模拟的图片、2D 画布，禁用这两个方法后仍生成 2560 × 2264、5,196 块、签名 1259347111，与原生查找结果、发布清单一致。没有运行发布页应用逻辑或测真实解码。
-- 临时隔离 `keys()` 验证，`SUMMARY` 和 `INPUT` 空格的阻止默认操作次数和播放点击次数均从 1 降为 0。场景空格仍各 1 次。无依赖的 `node compat-check.mjs`、`check.mjs`、`sources-check.mjs`、`surface-check.mjs`、`grid-check.mjs` 和 `npm run --silent baseline` 通过。9 个 JS/MJS/CJS 文件的语法、`git diff --check`、场景指纹和采样核对通过。
-- 临时副本 `npm ci` 受 `EPERM` 限制。标准 `npm run build` 报 `Cannot find package 'esbuild'`，标准 `npm test` 通过前两项后在第三项报 `Cannot find package 'three'`。按 `ANALYSIS.md` 第 7 节临时加载 Three.js r180 核心类后 `npm test` 6 项通过，包含粒子 6 组及 JS/Wasm 960 步。
-- Playwright Core 1.55.1 的 Chromium `browser-check.cjs`、`map-check.cjs`、`interact-check.cjs` 及 WebKit `interact-check.cjs` 均在启动阶段报 `browserType.launch: Executable doesn't exist`，分别缺少 headless shell 1193 和 webkit-2203。真实 `window.ready`、按键默认行为、画面和重新加载未测。
-
-### A4
-
-- `docs/index.html` 为 7,374,784 B（7.03 MiB），完整 WebP URL 共 6,536,384 B（88.63%）。独立网格文件 0 B，生成模型的 JS 主体 29,168 B，其余 JS 756,016 B，Wasm 编码 3,328 B，CSS 44,316 B，HTML 5,572 B。该页面仍为发布版，不能用于验证当前源码的画面。
-- `npm run --silent baseline` 在缺依赖环境通过。5 轮纯物理预跑 96 步中位 391.050 ms，单步均值的中位数 3.826 ms。对临时 HTML 改写贴图、设置 `ROUNDS=0` 均按预期失败。
-- 在 Node 24.22.1 加载第 7 节所述的发布页 r180 核心类，用本轮改前的源码副本作对照，预热后交替测 7 轮。第 96 步 5,053 粒浮尘、132 粒白雾、3,289 个热场点、548 个亮点、8,437 段轨迹。标记 1,631,180 B，轨迹占 76.7%。同一步插值新增 0 B，后续 96 步平均 1,727,840.54 B/步。该计数未测 GPU 传输。
-- 优先排查贴图体积、物理推进和轨迹准备。本轮优化第三项。每轮暂停调尾迹 120 次，重绘均值的中位数 0.791 → 0.572 ms（−27.7%）。动态几何准备 2.224 → 2.099 ms，物理、历史和几何合计 6.702 → 6.593 ms，后两项范围重叠。未测 FPS，不可用 CPU 时间换算。
-- 临时加载 r180 后 `npm test` 5 项通过，含粒子 6 组与 JS/Wasm 960 步。另与改前副本对照 256 帧，所有图层属性及索引逐字节一致，版本、更新范围、绘制范围、可见性、计数、插值量一致。`node --check` 验证本轮 3 个 JS/MJS 文件，`git diff --check`、烘焙指纹和资产未改检查通过。
-- 临时副本 `npm ci` 下载 three 返回 `EPERM`。标准构建和测试仍分别报 `Cannot find package 'esbuild'` 和 `Cannot find package 'three'`。Playwright Core 1.55.1 运行 `startup-check.cjs`、`smoothness-check.cjs`、`frame-cost.cjs` 均报 `browserType.launch: Executable doesn't exist`，缺少 Chromium headless shell 1193。系统浏览器报 `Hatch WebGL domain policy is required for browser startup`。
-
-### A2 / A3
-
-- A3 的 `node --check bake/scene.mjs`、`sh -n bake/run.sh`、`sh -n bake/build.sh`、`git diff --check` 通过。`bake/config.mjs` 的 `fingerprint()` 仍匹配 `assets/scene.json`。现有发布资产、锁文件、`docs/` 无改动。
-- 临时副本用测试替身隔离场景导出并截取求解器实参，修复前复现 192/48/16/48，修复后 11 组默认值、覆盖值和非法输入检查通过。未设或空值均为 512/128/42/48，显式 192 仍为 192/48/16/48。
-- 临时副本执行 `sh bake/build.sh`、`cache/baker 512 3`，真实 C++17 求解器在 4 × 4 合成场景上完成计算，四份 PPM 的尺寸和长度正确。另在临时副本记录 `hemisphere()` 实参，512、192、6、35 四档均与清单计算一致。
-- 无替身的 `sh bake/run.sh` 报 `ERR_MODULE_NOT_FOUND: Cannot find package 'esbuild'`。项目缺少 `three`、`playwright-core`，系统未找到 `cwebp`。未执行完整书房烘焙、WebP 编码与成图对比。
-- A2 的 `combined` 第 96 步只调亮度 100 → 110，四组无关标记从 1,368,424 B 降至 0 B，浮尘仍刷新。与基线对照 52 帧一致。`node surface-check.mjs` 通过。标准 `npm test` 在第二项报 `ERR_MODULE_NOT_FOUND: Cannot find package 'three'`。临时加载 `docs/index.html` 中 Three.js r180 核心类后，当前源码的粒子 6 组和默认测试 5 项通过。临时测试工具未加入项目。
-- A2 浏览器检查通过 `PW_PATH` 找到 Playwright Core 1.55.1，但 `input-check.cjs` 和 `cadence-check.cjs` 启动时报 `browserType.launch: Executable doesn't exist`，缺少 Chromium headless shell 1193。标准构建也缺少 `esbuild`。
+- 对照为含 01 的工作区副本。Node 24.22.1 临时使用项目离线页内的 Three.js r180 类。`node sash-check.mjs` 五档共 37,195 条射线，光束错判 3,325 → 213，帘面 3,691 → 254，浮尘保持 27。旧公式和单精度着色器函数对照为临时实验，非 WebGL 画面。直边与圆角、五金仍有误差，规则采样会放大横档边缘偏差。
+- 模拟图片和 Canvas，234 个网格、245,752 个三角形的展开属性和世界矩阵摘要一致。图集签名 1259347111，场景指纹匹配。192 步 266 帧的六个粒子图层，属性与索引逐字节一致，更新及绘制范围不变。
+- 临时加载 r180 后 `npm test` 六项通过，含 JS/Wasm 960 步与七组粒子测试。`node solver-check.mjs` 传入 01 副本的 `src/physics.js` 后，720 步 10 个检查点一致。`node stress-check.mjs` 通过 120 模拟秒。`node --check` 与 `git diff --check` 通过。
+- 临时 esbuild 0.28.2 和项目内 r180 对照，单页 7,378,133 → 7,378,770 B（+637 B），gzip-9 增加 398 B。`baseline-check.mjs` 核对内嵌资源与标记量。9 轮动态几何中位 1.940 → 2.112 ms，交换加载顺序后 2.068 → 2.006 ms，无法确认稳定增减。
+- 临时副本 `npm ci` 报 `EPERM`。标准 `npm run build` 报 `Cannot find package 'esbuild'`，标准 `npm test` 过前两项后报 `Cannot find package 'three'`。Playwright Core 1.55.1 的 Chromium `geometry-check.cjs`、`playback-check.cjs` 和双引擎 `browser-check.cjs` 报 `browserType.launch: Executable doesn't exist`，缺 Chromium headless shell 1193 和 WebKit 2203。未测正式构建、实际离线启动、WebGL 编译、画面、FPS 或 GPU 耗时。
 
 ## 4. 未完成事项与下一步第一条指令
 
-1. 先执行 `git status --short --branch` 和 `node compat-check.mjs`。按 `ANALYSIS.md` 第 7 节检查依赖。保留 A2–A5 的工作区改动。当前 `docs/index.html` 仍为原发布版，不能验证 A5。
-2. 浏览器可用时，对含工作区改动的独立副本运行 `npm ci`、`npm run build`、`npm test`。使用项目外 Playwright 和 `PW_PATH` 对新构建的 dist 跑 Chromium 和 WebKit 的 `map-check.cjs`、`interact-check.cjs`。核对无 findLast 和 decode 时启动成功、排布签名不变、损坏图片提示重试，滑杆和摘要空格不切换播放，场景空格正常。随后补 A4 的浏览器性能数据。
-3. 下一项建议 A6。先看 `src/start.js` 的 `frame()` 图鉴分支和 `src/gallery.js` 的 `sample()`，补连续相机重绘时风扇动画回归。再按 `ANALYSIS.md` 给小开度通风补冷暖边界检查和教学说明，保持求解参数不变。
+1. 先执行 `git status --short --branch`。完整阅读 `REALISM.md` 及 03 涉及的 `src/effects.js`、`src/lighting.js`、`src/transport.js`、`particles-check.mjs`。保留含 01 和 02 的改前副本作为增量基线。可用正式依赖时按路线图末尾复测。
+2. 03 聚焦 `drawDust()` 的 `spill`。现有球心与台灯位置不同，y=1.244 m 处硬切。复用实际灯位及 `pointMask` 的倾斜光锥，软化罩口边界，避免改变发热量实验、太阳遮挡和物理状态。
+3. 用固定样本扫描罩口，检查开关灯、发热量独立性、关帘、暂停与插帧。复跑粒子、窗扇、几何、求解器和单页体积对照。更新两份文档并标明实测限制。
+
+**03 可复制开场白**
+
+> 请先读 HANDOFF.md 和 REALISM.md，实施第 03 项台灯散射，让浮尘使用实际灯位和倾斜光锥，验证穿过罩口时亮度连续、关灯后灯光贡献归零、仅调灯泡发热量时照明不变。以含 01、02 的工作区为基线，核对几何、物理、粒子和五档窗扇遮挡，量化离线单页体积与动态几何耗时，更新两份文档并注明未测项。不要派子代理、提交、推送或修改发布资产与 docs/。
 
 ## 5. 关键约束与已排雷结论
 
-- 不派子代理，不提交、不推送。不覆盖已有工作区改动，不重复已完成的 A2/A3/A4/A5，不顺手改动无关模块。
-- `bake/run.sh` 成功后会把四张 WebP 和清单复制到 `assets/`，显式低采样同样会覆盖。默认采样只在 `bake/scene.mjs` 定义，直接无参运行 C++ 二进制的 64 次回退不属于脚本路径。
-- `bake/config.mjs` 将整个 `package-lock.json`、`bake/bake.cpp` 等纳入输入指纹。不要为补测试工具改根锁文件。自动校验采样和贴图、解除锁文件耦合另属 B2。
-- A5 在浏览器入口补缺失 API，未改动 `src/charts.js` 和 `src/model.js`。不要因补兼容而重写资产或绕过烘焙指纹校验。ES2021 与 WebGL 2 仍是运行条件。
-- 先前 `npm ci` 受沙箱网络限制出现 `EPERM`。本轮未修改依赖。继续遵守用户的会话上限、交接及保密要求。
+- 不派子代理，不提交、不推送，不改 `docs/`、发布资产与锁文件。不要运行 `npm run pages`。临时比较包只作度量。01 与 02 的历史体积基线不同，直接对比 HEAD 会混入前两轮改动。
+- `model.js`、`charts.js`、`package-lock.json` 等列入 `bake/config.mjs` 指纹。不要绕过校验。`sh bake/run.sh` 成功后会覆盖四张 WebP 及清单。
+- 保持 `beam()` 的统计与筛选口径。上推动画期间 `room.sash.position.y` 不一定等于目标值。02 的直接遮挡不包括静态烘焙与日晒热输入。闭帘后光束隐藏，原有弱透帘光保留。`sash-check.mjs` 需支持 `node:module.registerHooks` 的 Node 和完整 three，独立于 `npm test`。只加载 `ANALYSIS.md` 第 7 节的最小类集不足以运行这个几何检查。

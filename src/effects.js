@@ -1,6 +1,8 @@
 import {plume} from './mist.js'
 import * as T from 'three'
 import {thermalGrid,beam,capacity} from './physics.js'
+import {gap} from './thermal.js'
+import {windowLight} from './sash.js'
 import {layerFades} from './fades.js'
 import {pathSystem} from './paths.js'
 
@@ -136,15 +138,16 @@ function cloud(root,name,capacity,shader,opacity,shared,order,motes=false,therma
   uniforms:{...shared,opacity},defines:motes?{MOTES:1}:thermal?{FIELD:1}:{},vertexShader:vertex,fragmentShader:'uniform float opacity;\n'+shader})
  const object=new T.Points(geo,mat)
  object.name=name;object.renderOrder=order;object.frustumCulled=false;root.add(object)
- function done(count){
+ function done(count,styleOnly=false){
   geo.setDrawRange(0,count);object.visible=count>0
   if(count)for(const a of dynamic){
+   if(styleOnly&&a!==style)continue
    a.clearUpdateRanges();a.addUpdateRange(0,count*a.itemSize);a.needsUpdate=true
   }
  }
  return {object,where,style,motion,prior,done}
 }
-export function effects(scene){
+export function effects(scene,sash){
  const root=new T.Group();root.name='Air observations';scene.add(root)
  const fades=layerFades(),{alpha}=fades,lag={value:0}
  const shared={lag,size:{value:1}}
@@ -155,7 +158,7 @@ export function effects(scene){
  const paths=pathSystem(root,alpha,lag),births=new Float64Array(capacity+1).fill(-10)
  const counts={dust:0,lifted:0,steam:0,heat:0}
  const visible=makeFilter()
- let previousWorld,previousTick,dustKey,mistKey,heatTick,level,heatCount=0
+ let previousWorld,previousTick,dustKey,lastSashY,mistKey,heatTick,level,heatCount=0
 
  function burst(w){
   paths.lift(w);dustKey=null
@@ -171,7 +174,7 @@ export function effects(scene){
   paths.previous(q,start)
   return out.copy(q).lerp(start,lag.value)
  }
- function drawDust(w,look,lum,enabled){
+ function drawDust(w,look,lum,enabled,sashY,styleOnly){
   let count=0,lifted=0
   // At the natural 100% setting the shuffled subset contains every
   // suspended ID. Skip constructing it without changing drawing order.
@@ -183,19 +186,19 @@ export function effects(scene){
    const age=w.time-births[id]
    const wake=age>=0&&age<1.85?(1-age/1.85)**2:0
    if(wake>0)lifted++
-   // Match the strips of direct light to the moving dust, not the camera.
-   const u=z+.32-(x+2.5)*.12,v=y+.675*(x+2.5)
-   const grid=clamp(Math.abs(fraction(u/.517+.5)-.5)*9)*clamp(Math.abs(fraction((v-1.32)/.415+.5)-.5)*9)
+   const grid=sunlight?windowLight(x,y,z,sashY):1
    const flicker=.87+.13*Math.sin(1.1*x+6.8*y+9.1*z+t*34+w.time*(.66+t*.94))
    const spill=w.lamp&&y<1.244?.344*clamp(1-1.43*((x-.651)**2+(y-1.112)**2+(z+1.313)**2)):0
    const scatter=sunlight*(.34+.66*grid)
    const a=(.042+.034*lum+.844*scatter+.88*wake+spill)*flicker*(.78+.35*t)*(look.brightness*.01)
-   paths.previous(q,start)
-   dust.prior.setXYZ(count,start.x,start.y,start.z)
-   dust.where.setXYZ(count,x,y,z);dust.motion.setXYZ(count,q.vx,q.vy,q.vz)
+   if(!styleOnly){
+    paths.previous(q,start)
+    dust.prior.setXYZ(count,start.x,start.y,start.z)
+    dust.where.setXYZ(count,x,y,z);dust.motion.setXYZ(count,q.vx,q.vy,q.vz)
+   }
    dust.style.setXYZW(count++,q.size*(13+sunlight*11+wake*12),a,t,Math.min(1,sunlight+.54*wake+2*spill))
   }
-  dust.done(count)
+  dust.done(count,styleOnly)
   counts.dust=count;counts.lifted=lifted
  }
  function draw(state,lum,width,height,now=performance.now(),mix=1){
@@ -207,8 +210,12 @@ export function effects(scene){
   previousWorld=w;previousTick=w.tick
   if(stepChanged)paths.capture(w)
   const motes=[layers.dust,w.lamp,w.curtain,lum,look.density,look.brightness,look.beamOnly].join('|')
-  if(stepChanged||dustKey!==motes){
-   dustKey=motes;drawDust(w,look,lum,layers.dust)
+  // The displayed sash can still be travelling while the solver is paused.
+  const sashY=sash?.position.y??1.32+gap(w)
+  const refresh=stepChanged||dustKey!==motes
+  if(refresh||layers.dust&&lum&&sashY!==lastSashY){
+   dustKey=motes;lastSashY=sashY
+   drawDust(w,look,lum,layers.dust,sashY,!refresh)
   }
   const droplets=[layers.steam,w.lamp,w.cup,lum].join('|')
   if(stepChanged||mistKey!==droplets){

@@ -1,0 +1,115 @@
+// Node 22.15+ or 24 with three. Inspect the assembled shader sources and
+// compare the shared mask with the actual window meshes, without WebGL.
+import assert from 'node:assert/strict'
+import {registerHooks} from 'node:module'
+import {readFileSync} from 'node:fs'
+import * as T from 'three'
+import {World,beam} from './src/physics.js'
+import {travel} from './src/thermal.js'
+import {curtainMotion} from './src/cloth.js'
+import {windowLight,windowLightGLSL} from './src/sash.js'
+
+// Model layout and ray tests require geometry, not decoded texture pixels.
+const assets=registerHooks({
+ load(url,ctx,next){
+  if(url.endsWith('.webp'))return {format:'module',shortCircuit:true,source:'export default ""'}
+  if(url.endsWith('/assets/scene.json'))return {format:'module',shortCircuit:true,source:'export default '+readFileSync(new URL(url),'utf8')}
+  return next(url,ctx)
+ }
+})
+globalThis.Image=class {width=1024;height=1024;async decode(){}}
+const ctx={drawImage(){},fillRect(){},save(){},translate(){},rotate(){},restore(){},
+ beginPath(){},ellipse(){},fill(){},createRadialGradient(){return {addColorStop(){}}}}
+globalThis.document={createElement:()=>({getContext:()=>ctx})}
+const {createRoom}=await import('./src/model.js')
+const {light}=await import('./src/lighting.js')
+assets.deregister()
+const room=await createRoom(),scene=new T.Scene()
+const map={image:room.mapping},probes={image:{width:1542,height:3072}}
+const adjust=light(scene,{},room,[map,map,map,probes,{}])
+const shafts=scene.children.flatMap(o=>o.children).find(o=>o.material?.uniforms?.stepZ)
+const haze=shafts.material
+function assemble(material){
+ const shader={uniforms:{},vertexShader:T.ShaderChunk.meshphysical_vert,fragmentShader:T.ShaderChunk.meshphysical_frag}
+ material.onBeforeCompile(shader)
+ return shader
+}
+const fabric=room.drapes[0].fabric.material
+const curtain=assemble(fabric)
+const height=haze.uniforms.sashY
+assert(height&&height===curtain.uniforms.sashY)
+for(const [shader,point] of [[haze,'v'],[curtain,'roomP']]){
+ assert.equal(shader.fragmentShader.split(windowLightGLSL).length,2)
+ assert.equal(shader.fragmentShader.split('windowLight('+point+')').length,2)
+}
+const wood=assemble(room.sash.children[0].material)
+assert(!wood.fragmentShader.includes('windowLight(')&&!wood.uniforms.sashY)
+room.shadowMode('live')
+const live=assemble(fabric)
+assert.equal(live.uniforms.sashY,height)
+assert(live.fragmentShader.includes(windowLightGLSL))
+
+// Choose samples once. Scatter points over the actual slice triangles so
+// a row of samples cannot repeatedly land along the same rail edge.
+const dust=new World().dust.filter(p=>p.state==='air'&&beam(p.x,p.y,p.z)>.5)
+const volume=[],folds=[],points=shafts.geometry.attributes.position
+let seed=1741
+const random=()=>{seed=seed*16807%2147483647;return seed/2147483647}
+for(let i=0;i<points.count;i+=3){
+ const a=new T.Vector3().fromBufferAttribute(points,i)
+ const b=new T.Vector3().fromBufferAttribute(points,i+1).sub(a)
+ const c=new T.Vector3().fromBufferAttribute(points,i+2).sub(a)
+ for(let j=0;j<128;j++){
+  let u=random(),v=random()
+  if(u+v>1){u=1-u;v=1-v}
+  const p=a.clone().addScaledVector(b,u).addScaledVector(c,v)
+  if(beam(p.x,p.y,p.z)>.5)volume.push(p)
+ }
+}
+// Closed cloth covers the aperture. Skip the return behind the frame.
+curtainMotion(room.drapes)(0,0,0)
+room.root.updateMatrixWorld(true)
+for(const {fabric} of room.drapes){
+ const pos=fabric.geometry.attributes.position
+ for(let i=0;i<pos.count;i++){
+  const p=new T.Vector3().fromBufferAttribute(pos,i).applyMatrix4(fabric.matrixWorld)
+  if(p.x> -2.44&&beam(p.x,p.y,p.z)>.5)folds.push(p)
+ }
+}
+assert.deepEqual([dust.length,volume.length,folds.length],[681,3052,3706])
+
+// Cast against both real meshes, including their rounded edges and handles.
+const sashes=[room.sash,room.root.getObjectByName('Upper Sash')]
+const ray=new T.Raycaster(new T.Vector3(),new T.Vector3(-1,.675,-.12).normalize())
+function mismatches(samples){
+ let errors=0
+ for(const p of samples){
+  ray.ray.origin.copy(p)
+  const hit=ray.intersectObjects(sashes,true).length>0
+  const transmission=windowLight(p.x,p.y,p.z,height.value)
+  assert(transmission>=0&&transmission<=1)
+  if(hit!==(transmission<.5))errors++
+ }
+ return errors
+}
+const version=fabric.version
+for(const [opening,maxDust,maxVolume,maxFolds] of [
+ [0,2,34,47],[25,7,47,62],[50,6,43,34],[75,7,56,76],[100,5,33,35]
+]){
+ room.sash.position.y=1.32+travel*opening/100
+ room.root.updateMatrixWorld(true)
+ adjust(1)
+ assert.equal(height.value,room.sash.position.y)
+ assert.equal(fabric.version,version)
+ const errors=[dust,volume,folds].map(mismatches)
+ console.log(opening+'% mismatches (dust, volume, cloth)',errors)
+ assert(errors[0]<=maxDust&&errors[1]<=maxVolume&&errors[2]<=maxFolds,'Window mask drift at '+opening+'%')
+}
+adjust(0)
+assert(!shafts.visible&&haze.uniforms.power.value===0)
+adjust(1,false)
+assert(!shafts.parent.visible&&curtain.uniforms.study.value===0)
+room.sash.position.y=1.32
+adjust(1)
+assert(shafts.visible&&shafts.parent.visible&&height.value===1.32)
+console.log('PASS • shared sash height and shader mask • five mesh ray comparisons • closed curtains and gallery')

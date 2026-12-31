@@ -1,5 +1,6 @@
 import {markPart,tintBinding,tintFragment,temperatureShader} from './thermal-view.js'
 import {penumbra} from './penumbra.js'
+import {windowLightGLSL} from './sash.js'
 import * as T from 'three'
 import dayUrl from '../assets/day.webp'
 import shadeUrl from '../assets/shade.webp'
@@ -165,7 +166,7 @@ export function loadLightingMaps(){
  // Split the two largest encoded maps from the HTML image queue.
  return Promise.all([raw(dayUrl),raw(shadeUrl,true),raw(filteredUrl),raw(probeUrl,true),detailMap()])
 }
-export function installTransport(room,{power,study,bulb,dapples},[day,shade,filtered,probe,details]){
+export function installTransport(room,{power,study,bulb,dapples,sashY},[day,shade,filtered,probe,details]){
  const {mapping}=room
  if(baked.signature!==mapping.signature||probe.image.width!==1542||probe.image.height!==3072||[day,shade,filtered].some(t=>t.image.width!==mapping.width||t.image.height!==mapping.height)){
   throw new Error('Lightmap layout mismatch. Rebuild the baked maps before packaging.')
@@ -189,6 +190,7 @@ export function installTransport(room,{power,study,bulb,dapples},[day,shade,filt
   m.customProgramCacheKey=()=>mode+'_'+type+(glossy?'_gloss':'_matt')
   m.onBeforeCompile=sh=>{
    Object.assign(sh.uniforms,uniforms)
+   if(type==='damask')sh.uniforms.sashY=sashY
    sh.vertexShader=inputs+'attribute float thermalZone; attribute vec2 atlasUv;\n'+(edge?'attribute vec4 margin; varying vec4 sides;\n':'')+
     sh.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
     roomP=(modelMatrix*vec4(transformed,1.)).xyz;zone=thermalZone;
@@ -199,7 +201,7 @@ export function installTransport(room,{power,study,bulb,dapples},[day,shade,filt
      .replace('getShadow( directionalShadowMap','apertureShadow( directionalShadowMap')
      .replace('getDirectionalLightInfo( directionalLight, directLight );','$&\n'+sunMask+'\n')
      .replace('getPointLightInfo( pointLight, geometryPosition, directLight );','$&\n'+pointMask+'\n')
-   sh.fragmentShader=inputs+globals+temperatureShader+(edge?'varying vec4 sides;\n':'')+(glossy?sampling:'')+
+   sh.fragmentShader=inputs+globals+temperatureShader+(edge?'varying vec4 sides;\n':'')+(glossy?sampling:'')+(type==='damask'?windowLightGLSL:'')+
     sh.fragmentShader.replace('#include <shadowmap_pars_fragment>','$&\n'+penumbra[mode])
      .replace('#include <lights_physical_fragment>',layers[type]+readMaps+'\n$&')
      .replace('#include <lights_fragment_begin>',lighting)

@@ -4,6 +4,7 @@ import * as T from 'three'
 import {World} from './src/physics.js'
 import {effects,natural} from './src/effects.js'
 import {combined} from './src/examples.js'
+import {travel} from './src/thermal.js'
 import assert from 'node:assert/strict'
 const w=new World(),reference=new World(),fx=effects(new T.Scene())
 const state={w,look:{...natural},tracked:null,layers:{dust:true,wind:false,heat:false}}
@@ -162,6 +163,54 @@ fx.burst(still);paint(570)
 assert.equal(layer('Selected particle path').geometry.drawRange.count,0)
 assert.equal(tips.drawRange.count,0)
 console.log('PASS • retrospective selection while paused • fresh segment after a second lift')
+
+// Hold a single simulation tick while the lower sash travels to its target.
+// Put rays through known rails, vertical bars and clear panes in windowUnit().
+{
+ const room=new World(),sash={position:{y:1.32}}
+ const engine=effects(new T.Scene(),sash)
+ const view={w:room,look:{...natural},layers:{dust:true,wind:false,heat:false}}
+ const {effect,position,prior,motion}=engine.root.getObjectByName('Suspended dust').geometry.attributes
+ const rays=[
+  [-2.47,1.32,.24],[-2.47,1.32+travel/4,.24],[-2.47,1.12,0],
+  [-2.543,2.155,.24],[-2.543,2.35,-.517],[-2.47,1.12,.24]
+ ]
+ rays.forEach(([plane,h,u],i)=>{
+  const x=-1.47,d=x-plane
+  Object.assign(room.dust[i],{x,y:h-.675*d,z:u-.32+.12*d})
+ })
+ const draw=(sun=1)=>{
+  engine.draw(view,sun,1440,900)
+  return rays.map((_,i)=>effect.getY(i))
+ }
+ const closed=draw(),versions=()=>[position,prior,motion].map(a=>a.version)
+ const initial=versions(),version=effect.version
+ room.window=100
+ assert.deepEqual(draw(),closed)
+ assert.equal(effect.version,version)
+ sash.position.y=1.32+travel/4
+ const lifting=draw()
+ assert(lifting[0]>2*closed[0]&&lifting[1]<closed[1]/2)
+ sash.position.y=1.32+travel
+ const open=draw()
+ assert(open[1]===closed[1]&&open[2]>2*closed[2])
+ assert.deepEqual(open.slice(3),closed.slice(3))
+ assert.deepEqual(versions(),initial)
+ assert.equal(effect.version,version+2)
+ assert.equal(engine.counts.dust,5100)
+ // The centre rail is 25 mm high and 57 mm deep. At its projected
+ // edge the soft mask should be halfway between full shadow and sun.
+ sash.position.y=1.32+.0125+.675*.0285
+ const edge=draw()
+ assert(Math.abs(edge[0]-(closed[0]+open[0])/2)<1e-6)
+ const dark=draw(0),darkVersion=effect.version
+ sash.position.y=1.32
+ assert.deepEqual(draw(0),dark)
+ assert.equal(effect.version,darkVersion)
+ assert.deepEqual(draw(),closed)
+ assert.equal(room.tick,0)
+ console.log('PASS • dust follows the displayed sash • fixed upper bars • no motion uploads while paused')
+}
 
 // A gust should keep moving old droplets without displacing every point on
 // the next frame. The history must be independent of visible-layer switches.

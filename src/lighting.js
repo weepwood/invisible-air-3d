@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
 import {installTransport} from './transport.js'
+import {windowLightGLSL} from './sash.js'
 export function environment(scene,renderer){
  const pmrem=new T.PMREMGenerator(renderer),env=new RoomEnvironment()
  scene.environment=pmrem.fromScene(env,.04).texture;pmrem.dispose();env.dispose()
@@ -31,26 +32,27 @@ export function light(scene,renderer,room,maps){
  }
  const dapples=new T.CanvasTexture(blot)
  const power={value:1},study={value:1},bulb={value:1}
- installTransport(room,{power,study,bulb,dapples},maps)
+ const sashY={value:room.sash.position.y}
+ installTransport(room,{power,study,bulb,dapples,sashY},maps)
  const air=new T.Group();scene.add(air)
  // Slice the scattering volume in window space. Depth testing stops the
  // contribution of each slice at any intervening furniture or moving fabric.
  const slices=36
- const haze=new T.ShaderMaterial({transparent:true,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,uniforms:{power,leaves:{value:dapples},stepZ:{value:2.07/slices}},
+ const haze=new T.ShaderMaterial({transparent:true,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,uniforms:{power,sashY,leaves:{value:dapples},stepZ:{value:2.07/slices}},
  vertexShader:`varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
  fragmentShader:`varying vec3 v; uniform float power,stepZ;uniform sampler2D leaves;
+ ${windowLightGLSL}
  float band(float h,float center,float width){float v=(h-center)/width;return exp(-v*v);}
  void main(){
  float d=v.x+2.48;vec2 st=v.yz+vec2(.675,-.12)*d;
  float h=st.x;
  float pane=smoothstep(-1.36,-1.05,st.y)*(1.-smoothstep(.52,.73,st.y));
- float bars=smoothstep(.016,.065,abs(fract((st.y+.32)/.517+.5)-.5));
- float pattern=.33+.67*bars;
+ float pattern=.33+.67*windowLight(v);
  float streaks= .43*band(h,2.418,.102)+.84*band(h,2.337,.035)+.39*band(h,2.488,.033)
              +.395*band(h,2.151,.094)+.27*band(h,2.025,.022)+.102*band(h,1.77,.064)
              +.041*band(h,1.51,.16);
  float shade=texture2D(leaves,vec2((h-.69)/2.,(st.y+1.38)/2.15),1.8).r;
- float f=(.037*smoothstep(.87,1.22,h)*(1.-smoothstep(2.39,2.61,h))+streaks*pattern*(1.-.76*shade))*pane;
+ float f=(.037*smoothstep(.87,1.22,h)*(1.-smoothstep(2.39,2.61,h))+streaks*(1.-.76*shade))*pane*pattern;
  f*=smoothstep(.0,.082,d)*exp(-.39*d)*smoothstep(.01,.27,v.y);
  vec3 dir=normalize(cameraPosition-v);
  float opticalDepth=stepZ/max(.54,abs(dir.z-.12*dir.x));
@@ -68,6 +70,8 @@ export function light(scene,renderer,room,maps){
  const halo=new T.Sprite(new T.SpriteMaterial({map:soft,transparent:true,depthWrite:false,blending:T.AdditiveBlending,opacity:.218}))
  halo.position.copy(lamp.position);halo.scale.set(.812,.637,1);air.add(halo)
  function adjust(lightOn,inRoom=true,lit=true){
+   // Follow the rendered sash even between solver ticks and while paused.
+   sashY.value=room.sash.position.y
    renderer.toneMappingExposure=inRoom?1.078+.295*(1-lightOn):1.05
    study.value=inRoom?1:0;air.visible=inRoom;shafts.visible=lightOn>.001
    power.value=lightOn;bulb.value=lit&&inRoom?1:0;halo.visible=lit;lamp.intensity=lit&&inRoom?1.13:0
