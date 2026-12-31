@@ -3,11 +3,11 @@ import * as T from 'three'
 import {thermalGrid,beam,capacity} from './physics.js'
 import {gap} from './thermal.js'
 import {windowLight} from './sash.js'
+import {lampSpill} from './lamp.js'
 import {layerFades} from './fades.js'
 import {pathSystem} from './paths.js'
 
 export const natural=Object.freeze({density:100,brightness:100,trail:.85,heat:85,steam:true,beamOnly:false})
-const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v))
 const fraction=v=>v-Math.floor(v)
 const textureSeed=Float32Array.from({length:capacity+1},(_,id)=>fraction(Math.sin(id*12.538+3.9)*43758.411))
 // A display ratio selects an exact, stable prefix of a shuffled list.
@@ -134,7 +134,8 @@ function cloud(root,name,capacity,shader,opacity,shared,order,motes=false,therma
  if(motes)dynamic.push(motion)
  if(prior)dynamic.push(prior)
  const mat=new T.ShaderMaterial({transparent:true,depthWrite:false,toneMapped:false,
-  blending:thermal?T.NormalBlending:T.AdditiveBlending,
+  // Overlapping droplets approach the mist colour without adding past it.
+  blending:motes?T.AdditiveBlending:T.NormalBlending,
   uniforms:{...shared,opacity},defines:motes?{MOTES:1}:thermal?{FIELD:1}:{},vertexShader:vertex,fragmentShader:'uniform float opacity;\n'+shader})
  const object=new T.Points(geo,mat)
  object.name=name;object.renderOrder=order;object.frustumCulled=false;root.add(object)
@@ -188,7 +189,7 @@ export function effects(scene,sash){
    if(wake>0)lifted++
    const grid=sunlight?windowLight(x,y,z,sashY):1
    const flicker=.87+.13*Math.sin(1.1*x+6.8*y+9.1*z+t*34+w.time*(.66+t*.94))
-   const spill=w.lamp&&y<1.244?.344*clamp(1-1.43*((x-.651)**2+(y-1.112)**2+(z+1.313)**2)):0
+   const spill=w.lamp?lampSpill(q):0
    const scatter=sunlight*(.34+.66*grid)
    const a=(.042+.034*lum+.844*scatter+.88*wake+spill)*flicker*(.78+.35*t)*(look.brightness*.01)
    if(!styleOnly){

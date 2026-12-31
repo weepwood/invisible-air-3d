@@ -2,6 +2,7 @@ import * as T from 'three'
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
 import {installTransport} from './transport.js'
 import {windowLightGLSL} from './sash.js'
+import {lampPosition} from './lamp.js'
 export function environment(scene,renderer){
  const pmrem=new T.PMREMGenerator(renderer),env=new RoomEnvironment()
  scene.environment=pmrem.fromScene(env,.04).texture;pmrem.dispose();env.dispose()
@@ -14,7 +15,7 @@ export function light(scene,renderer,room,maps){
  sun.shadow.bias=-.00025;sun.shadow.normalBias=.0035;sun.shadow.radius=2.3
  scene.add(sun,sun.target,hemi)
  const bounce=new T.PointLight(0xffd293,4.3,5,1.7);bounce.position.set(-2.19,1.92,-.36)
- const lamp=new T.PointLight(0xffbe72,1.05,2.35,1.7);lamp.position.set(.681,1.147,-1.318);scene.add(lamp,bounce)
+ const lamp=new T.PointLight(0xffbe72,1.05,2.35,1.7);lamp.position.fromArray(lampPosition);scene.add(lamp,bounce)
  const glint=new T.PointLight(0xffcd77,1,4.3,1.65);glint.position.set(-1.72,2.32,.86);scene.add(glint)
  const fill=new T.DirectionalLight(0xffedd3,1.14);fill.position.set(2,5,5);scene.add(fill)
  const wallLight=new T.PointLight(0x80b9c9,2,4,1.7);wallLight.position.set(-.02,2.18,-.76);scene.add(wallLight)

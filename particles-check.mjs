@@ -212,6 +212,99 @@ console.log('PASS • retrospective selection while paused • fresh segment aft
  console.log('PASS • dust follows the displayed sash • fixed upper bars • no motion uploads while paused')
 }
 
+// Closed curtains, no lifted dust. The same ID's on/off ratio cancels its
+// flicker and texture seed, leaving only the lamp term above the .042 base.
+{
+ const room=Object.assign(new World(),{curtain:0,lamp:false,bulbPower:0})
+ const engine=effects(new T.Scene())
+ const view={w:room,look:{...natural},layers:{dust:true,wind:false,heat:false}}
+ const {effect}=engine.root.getObjectByName('Suspended dust').geometry.attributes
+ const draw=(mix=1)=>engine.draw(view,0,1440,900,0,mix)
+ const lamp=new T.Vector3(.681,1.147,-1.318),axis=new T.Vector3(.333,.92,-.206).normalize()
+ // Vertical cuts at the shade radius, 1 mm apart, across the old 1.244 m cutoff.
+ const rows=451
+ let n=0
+ for(const [dx,dz] of [[-.169,0],[.169,0],[0,-.169],[0,.169]]){
+  for(let j=0;j<rows;j++)Object.assign(room.dust[n++],{x:lamp.x+dx,y:(900+j)/1000,z:lamp.z+dz})
+ }
+ Object.assign(room.dust[n],lamp)
+ draw()
+ const dark=effect.array.slice()
+ room.lamp=true;draw()
+ const lit=effect.array.slice(),version=effect.version
+ let jump=0,previous
+ for(let i=0;i<=n;i++){
+  const p=room.dust[i],toLamp=new T.Vector3().subVectors(lamp,p)
+  const falloff=1-1.43*toLamp.lengthSq()
+  const cosine=toLamp.normalize().dot(axis)
+  const t=Math.min(1,Math.max(0,(cosine-.12)/.72))
+  const expected=.344*falloff*(.096+.904*t*t*(3-2*t))
+  const spill=.042*(effect.getY(i)/dark[4*i+1]-1)
+  assert.equal(dark[4*i+3],0)
+  assert(Math.abs(spill-expected)<1e-6&&Math.abs(effect.getW(i)-2*expected)<1e-6,'Lamp cone at sample '+i)
+  if(i%rows)jump=Math.max(jump,Math.abs(spill-previous))
+  previous=spill
+ }
+ assert(jump<.005)
+ draw(.5)
+ assert.equal(effect.version,version)
+ room.bulbPower=100;draw()
+ assert.equal(effect.version,version)
+ engine.clear();draw()
+ assert.deepEqual(effect.array,lit)
+ room.lamp=false;draw()
+ assert.deepEqual(effect.array,dark)
+ assert.equal(room.tick,0)
+ console.log('PASS • lamp cone • max spill change per mm',jump,'• paused heat, interpolation and switch off')
+}
+
+// Keep the cup and surrounding air fixed under the lamp, with the curtains
+// closed. Sample the plume at one second and follow the first droplet from
+// birth until it falls below 10% of its own peak on the descending side.
+{
+ const engine=effects(new T.Scene()),room=Object.assign(new World(),{curtain:0,lamp:true})
+ const view={w:room,look:{...natural},layers:{dust:false,wind:false,heat:false}}
+ const mist=engine.root.getObjectByName('Condensed droplets')
+ const {position,effect}=mist.geometry.attributes
+ function measure(cup,ambient=24,wind=0){
+  engine.clear();room.cup=cup
+  room.sample=(x,y,z,out=[])=>{
+   out[0]=wind;out[1]=out[2]=0;out[3]=ambient;return out
+  }
+  let peak=0,fade=0,total=0,x=0,y=0,z=0
+  for(let tick=0;tick<=72;tick++){
+   room.tick=tick;room.time=tick/24
+   engine.draw(view,0,1440,900)
+   assert.equal(mist.geometry.drawRange.count,cup>34?132:0)
+   if(cup<=34)break
+   const alpha=effect.getY(0)
+   peak=Math.max(peak,alpha)
+   if(!fade&&alpha<.1*peak)fade=room.time
+   if(tick===24)for(let i=0;i<132;i++){
+    const a=effect.getY(i)
+    assert(a>=0&&a<=1)
+    total+=a;x+=a*position.getX(i);y+=a*position.getY(i);z+=a*position.getZ(i)
+   }
+   if(fade&&tick>=24)break
+  }
+  return {total,center:total?[x/total,y/total,z/total]:null,fade}
+ }
+ const samples=[33,34,35,68,90].map(t=>measure(t))
+ const [cold,threshold,weak,warm,hot]=samples
+ assert.deepEqual(cold,{total:0,center:null,fade:0})
+ assert.deepEqual(threshold,cold)
+ for(const [a,b] of [[weak,warm],[warm,hot]]){
+  assert(a.total>0&&a.total<b.total&&a.center[1]>.965&&a.center[1]<b.center[1])
+  assert(a.fade>0&&a.fade<b.fade,'Hotter droplets should remain visible longer')
+ }
+ const blown=measure(68,24,.8),mild=measure(68,32)
+ for(const p of [blown,mild])assert(p.total<warm.total&&p.fade<warm.fade)
+ assert(blown.center[0]>warm.center[0]+.05)
+ assert.deepEqual(measure(68),warm,'Reset after wind and temperature changes')
+ assert.equal(mist.material.blending,T.NormalBlending)
+ console.log('PASS • closed-curtain mist • 33/34/35/68/90 °C • alpha sum, centroid and fade (s)',samples)
+}
+
 // A gust should keep moving old droplets without displacing every point on
 // the next frame. The history must be independent of visible-layer switches.
 {
@@ -228,16 +321,28 @@ console.log('PASS • retrospective selection while paused • fresh segment aft
  }
  const position=()=>object.geometry.getAttribute('position').array.slice(0,396)
  const offset=()=>{let s=0;const p=position();for(let i=0;i<132;i++)s+=p[i*3];return s/132+.43}
+ // Compare the plume head across the gust, perpendicular to the wind.
+ const spread=()=>{
+  const {effect,position}=object.geometry.attributes
+  let z2=0,n=0
+  for(let i=0;i<132;i++)if(effect.getX(i)>150){
+   z2+=(position.getZ(i)+1.085)**2;n++
+  }
+  return Math.sqrt(z2/n)
+ }
  while(mock.tick<25)step()
- const base=offset()
+ const base=offset(),width=spread()
  while(mock.tick<41)step()
  const blown=offset()
  step();const passed=offset()
  assert(blown>base+.055&&passed>blown-.02)
- const restore=engine.checkpoint(),expected=position()
+ assert(spread()>width*1.3)
+ const style=()=>object.geometry.getAttribute('effect').array.slice()
+ const restore=engine.checkpoint(),expected=position(),appearance=style()
  engine.clear();engine.draw({...visible,w:new World()},1,1440,900)
  restore();engine.draw(visible,1,1440,900)
  assert.deepEqual(position(),expected)
+ assert.deepEqual(style(),appearance)
  while(mock.tick<120)step()
  assert(Math.abs(offset())<.01)
  const before=position()

@@ -1,6 +1,7 @@
 import {markPart,tintBinding,tintFragment,temperatureShader} from './thermal-view.js'
 import {penumbra} from './penumbra.js'
 import {windowLightGLSL} from './sash.js'
+import {lampPosition,lampMaskGLSL} from './lamp.js'
 import * as T from 'three'
 import dayUrl from '../assets/day.webp'
 import shadeUrl from '../assets/shade.webp'
@@ -91,7 +92,7 @@ vec3 roomReflection(vec3 pos,vec3 R, float alpha){
  if(choice<1.)captured+=(1.-choice)*localSpec(hit,alpha,0.);
  if(choice>0.)captured+=choice*localSpec(hit,alpha,1.);
  // The tiny bulb uses an analytical lobe to sharpen the local reflection.
- vec3 nearLamp=vec3(.681,1.147,-1.318)-pos;
+ vec3 nearLamp=vec3(${lampPosition})-pos;
  float spec=pow(max(0.,dot(R,normalize(nearLamp))),mix(116.,6.,alpha))/
             (.16+dot(nearLamp,nearLamp));
  vec3 night=vec3(.014,.027,.041)*(.74+.25*R.y);
@@ -127,8 +128,7 @@ const sunMask=`
  #endif`
 const pointMask=`
  #if UNROLLED_LOOP_INDEX == 0
- float cone=dot(directLight.direction,mat3(viewMatrix)*normalize(vec3(.333,.92,-.206)));
- directLight.color*=lampVisibility*(.096+.904*smoothstep(.12,.84,cone));
+ ${lampMaskGLSL}
  #else
  directLight.color*=mix(1.,(.25+.75*localAO)*(1.-bakedWeight*.73),study);
  #endif`
