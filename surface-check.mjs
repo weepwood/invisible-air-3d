@@ -13,6 +13,20 @@ assert.equal(displayPixelRatio(390,3),1.55)
 assert.equal((penumbra.live.match(/float delta=/g)||[]).length,8)
 assert.equal((penumbra.live.match(/sum\+=texture2DCompare/g)||[]).length,24)
 assert(penumbra.fixed.includes('j<8')&&penumbra.fixed.includes('j<24'))
+// Re-expand the reference loops. Both paths must use the same offsets,
+// contact bias and transition, including the no-blocker shortcut.
+const expanded=penumbra.fixed.replace(/for\(int j=0;j<(\d+);j\+\+\)(\{[^}]*\})/g,
+ (_,n,body)=>Array.from({length:+n},(_,i)=>body.replaceAll('float(j)',i+'.0')).join('\n  '))
+assert(expanded===penumbra.live,'Fixed and live shadow kernels differ')
+const shadow=penumbra.fixed
+assert(shadow.includes('soft=study*smoothstep(-.05,.05,.885-roomP.y)*smoothstep(-.05,.05,roomP.x+2.26)'),
+ 'Expected a 10 cm shadow transition on both axes')
+assert(shadow.includes('if(soft<1.)')&&shadow.includes('if(soft<=0.)return pcf;'))
+assert(shadow.includes('return mix(pcf,texture2DCompare(depthMap,uv,z),soft);'))
+assert(shadow.includes('return mix(pcf,mix(1.,sum/24.,strength),soft);'))
+const [near,far]=shadow.match(/slope=mix\(([\d.]+),([\d.]+),smoothstep\(\.028,\.08,blocker\/weight\)\)/).slice(1).map(Number)
+assert(shadow.includes('uv+offset,z-slope*d'))
+assert(near>0&&near*.0035*15.5<.0017&&far===.058,'Contact bias or distant shadow drift')
 for(let i=0;i<126;i++){
  const prev={yaw:w.yaw,phase:w.phase,bulb:w.thermal.bulb.temp}
  clock.before(w);w.advance();clock.after(w)
