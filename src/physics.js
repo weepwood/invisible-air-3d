@@ -1,3 +1,4 @@
+import {blocked,resistance} from './obstacles.js'
 import {bindGrid} from './field/grid.js'
 import {measurements} from './measurements.js'
 import {orientation,rotate,drive} from './fan.js'
@@ -49,6 +50,7 @@ export function beam(x,y,z){
  return clamp((.87-Math.abs(a))*6,0,1)*clamp((.99-Math.abs(b))*6,0,1)
 }
 const available=p=>p.state==='reserve'||(p.state==='floor'&&Math.abs(p.x-.08)<1.58&&Math.abs(p.z-.96)<.75)
+const drag=resistance(fluid,cx,cy,cz,H)
 const exchange=heatMap(fluid,cx,cy,cz,beam)
 export class World{
  constructor({accelerated=true}={}){
@@ -70,6 +72,8 @@ export class World{
   for(let i=0;i<capacity;i++){
    let x,y,z
    do{x=this.rand()*4.86-2.43;y=this.rand()*2.86+.08;z=this.rand()*3.86-1.93}while(bounds(x,y,z)||x>1.44&&z< -1.36)
+   // Shift out by one fin depth without changing IDs or the random stream.
+   if(blocked(x,y,z))x+=.16
    let diameter=2+this.rand()**2*24
    this.dust.push({x,y,z,id:i+1,vx:0,vy:0,vz:0,diameter,fall:.0000301*diameter*diameter,size:.42+this.rand()**2*1.6,state:i<suspended?'air':'reserve',distance:0})
   }
@@ -132,6 +136,7 @@ export class World{
   drive(this,blowers,cx,cy,cz)
   this.indoorAtWindow=this.sample(-1.99,1.31,-.32)[3]
   exchange(this,step)
+  drag(this)
   if(this.kernel)this.kernel.project()
   else{
    for(let k=0;k<rows.length;k+=3)for(let i=rows[k],end=rows[k+1];i<end;i++){
@@ -164,6 +169,13 @@ export class World{
    if(bounds(nx,ny,nz)||nx>1.44&&nz< -1.36&&ny<2.61){
     if(y>=.825&&ny<.825&&bounds(nx,ny,nz)){ny=.826;q.state='desk'}
     else{nx=x;nz=z;if(bounds(x,ny,z)||nx>1.44&&nz< -1.36&&ny<2.61)ny=y}
+   }
+   if(blocked(x,y,z,nx,ny,nz)){
+    // Keep tangential motion only if the whole new segment is clear.
+    if(!blocked(x,y,z,x,ny,nz)){nx=x;q.vx=0}
+    else if(!blocked(x,y,z,nx,ny,z)){nz=z;q.vz=0}
+    else if(!blocked(x,y,z,nx,y,nz)){ny=y;q.vy=0}
+    else{nx=x;ny=y;nz=z;q.vx=q.vy=q.vz=0}
    }
    if(ny<=.024)q.state='floor'
 

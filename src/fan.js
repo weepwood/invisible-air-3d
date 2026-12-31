@@ -67,11 +67,13 @@ export function drive(w,indices,x,y,z){
   // The discharge follows the blade disk. The momentum field downstream
   // remains free to advect even after the fan has turned away.
   const behind=axial<0
-  const radius=behind?.106:.036+.038*axial
+  // Squared spread in m². Keep the near jet close to the blade radius,
+  // let it broaden and shed axial speed and spin beyond the guard.
+  const spread=behind?.106:.020+.055*axial
   const envelope=behind?.103*(1+axial/.47):.51*Math.min(1,(.76-axial)/.27)
-  const strength=envelope*Math.exp(-r2/radius)*Math.min(1,w.speed*2)
-  const velocity=behind?force*.32:force*(1-.29*Math.exp(-r2/.005-axial*5))
-  const swirl=behind?0:.28*force*(1-axial/.76)
+  const strength=envelope*Math.exp(-r2/spread)*Math.min(1,w.speed*2)
+  const velocity=behind?force*.32:force*(1-.06*axial)*(1-.29*Math.exp(-r2/.005-axial*5))
+  const swirl=behind?0:.60*force*(1-axial/.76)
   A[i]+=(velocity*p.dx+swirl*(p.dy*rz-p.dz*ry)-A[i])*strength
   B[i]+=(velocity*p.dy+swirl*(p.dz*rx-p.dx*rz)-B[i])*strength
   C[i]+=(velocity*p.dz+swirl*(p.dx*ry-p.dy*rx)-C[i])*strength

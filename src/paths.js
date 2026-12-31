@@ -1,3 +1,4 @@
+import {blocked} from './obstacles.js'
 import * as T from 'three'
 import {gap,sill} from './thermal.js'
 import {bounds,step,capacity as dustCount} from './physics.js'
@@ -20,7 +21,8 @@ const profiles=Array.from({length:capacity+1},(_,length)=>{
  return a
 })
 function strokeBatch(root,count,name,alpha,lag,tracked=false){
- const vertices=count*capacity*2
+ // Only the selected dust trail can need an extra vertex pair at a corner.
+ const segments=count*(capacity-1)*(tracked?2:1),vertices=(segments+count)*2
  const geo=new T.BufferGeometry()
  function attrib(key,n){
   const a=new T.BufferAttribute(new Float32Array(vertices*n),n).setUsage(T.DynamicDrawUsage)
@@ -30,7 +32,7 @@ function strokeBatch(root,count,name,alpha,lag,tracked=false){
  const pos=attrib('position',3),tangent=attrib('tangent3',3),style=attrib('style',4)
  // Each line gets only its active segments. The base vertex never
  // crosses a tracer boundary, even when a history wraps or is reborn.
- const indices=new T.BufferAttribute(new Uint16Array(count*(capacity-1)*6),1).setUsage(T.DynamicDrawUsage)
+ const indices=new T.BufferAttribute(new Uint16Array(segments*6),1).setUsage(T.DynamicDrawUsage)
  geo.setIndex(indices);geo.setDrawRange(0,0)
  const material=new T.ShaderMaterial({
   transparent:true,depthWrite:false,depthTest:true,side:T.DoubleSide,toneMapped:false,
@@ -87,6 +89,11 @@ function strokeBatch(root,count,name,alpha,lag,tracked=false){
   const a=attr.array,k=cursor*3
   a[k]=a[k+3]=x;a[k+1]=a[k+4]=y;a[k+2]=a[k+5]=z
  }
+ function connect(){
+  const ix=indices.array,b=cursor
+  ix[index++]=b-2;ix[index++]=b-1;ix[index++]=b
+  ix[index++]=b-1;ix[index++]=b+1;ix[index++]=b
+ }
  function push(t,maxCount,gain,thermal){
   const length=Math.min(maxCount,t.length,capacity)
   if(length<2||gain<.002)return
@@ -102,11 +109,18 @@ function strokeBatch(root,count,name,alpha,lag,tracked=false){
    const right=i===length-1?prev:i===0&&length===t.length?hi:p
    const width=tracked?2.85:profile[3*i]*t.scale*(thermal!==0?1.23:1)
    const intensity=gain*profile[3*i+(tracked?2:1)]
-   if(i){
-    const ix=indices.array,b=cursor
-    ix[index++]=b-2;ix[index++]=b-1;ix[index++]=b
-    ix[index++]=b-1;ix[index++]=b+1;ix[index++]=b
+   // Interpolating two consecutive edges can cut through a fin. Keep their
+   // shared point fixed between the moving ends, without changing history.
+   if(tracked&&i&&blocked(a[left],a[left+1],a[left+2],a[p],a[p+1],a[p+2])){
+    connect()
+    pair(prior,a[lo],a[lo+1],a[lo+2])
+    pair(pos,a[lo],a[lo+1],a[lo+2])
+    pair(priorTangent,a[p]-a[left],a[p+1]-a[left+1],a[p+2]-a[left+2])
+    pair(tangent,a[p]-a[left],a[p+1]-a[left+1],a[p+2]-a[left+2])
+    style.setXYZW(cursor++,-1,intensity,width,thermal)
+    style.setXYZW(cursor++,1,intensity,width,thermal)
    }
+   if(i)connect()
    pair(prior,a[prev],a[prev+1],a[prev+2])
    pair(priorTangent,a[right]-a[left],a[right+1]-a[left+1],a[right+2]-a[left+2])
    pair(pos,a[p],a[p+1],a[p+2])
@@ -183,8 +197,8 @@ function dustHistory(){
  }
  return {capture,lift,read,previous}
 }
-const inside=(x,y,z)=>Math.abs(x)<2.395&&y>.04&&y<2.93&&Math.abs(z)<1.927&&
-  !bounds(x,y,z)&&!(x>1.44&&z< -1.36&&y<2.61)
+const inside=(x,y,z,px=x,py=y,pz=z)=>Math.abs(x)<2.395&&y>.04&&y<2.93&&Math.abs(z)<1.927&&
+  !bounds(x,y,z)&&!(x>1.44&&z< -1.36&&y<2.61)&&!blocked(px,py,pz,x,y,z)
 const windCount=320,heatCount=242
 // A soft rounded glint at the moving end remains legible even when a
 // streamline is almost parallel to the viewer, where a ribbon foreshortens.
@@ -342,7 +356,7 @@ export function pathSystem(root,alpha,lag){
    w.sample(x,y,z,v0)
    w.sample(x+v0[0]*step*.5,y+v0[1]*step*.5,z+v0[2]*step*.5,v1)
    const nx=x+v1[0]*step,ny=y+v1[1]*step,nz=z+v1[2]*step
-   if(!inside(nx,ny,nz)){t.length=0;continue}
+   if(!inside(nx,ny,nz,x,y,z)){t.length=0;continue}
    t.speed=Math.hypot(v1[0],v1[1],v1[2])
    if(thermal){
     // The birth point precedes the first midpoint. Reuse both samples and

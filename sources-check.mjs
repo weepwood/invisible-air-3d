@@ -1,6 +1,7 @@
 // Fixed-step comparisons. Tolerances concern this model, not real appliances.
 import assert from 'node:assert/strict'
 import {World,step} from './src/physics.js'
+import {blocked} from './src/obstacles.js'
 import {arc,orientation,rad} from './src/fan.js'
 import {exhaust,gap,heatMap,sill,thermalState} from './src/thermal.js'
 const run=(settings={},n=120)=>{
@@ -26,6 +27,53 @@ assert(on>temp(lamp)&&temp(lamp)>temp(dark)+.5)
 assert(plate>lamp.thermal.bulb.temp&&lamp.thermal.bulb.temp>temp(lamp))
 assert(lamp.thermal.page.temp<paper&&lamp.thermal.page.temp>22)
 show('PASS lamp, page and residual heat',{plate,paper,on,off5:temp(lamp),control:temp(dark)})
+// Probe the jet in head coordinates. Bracket the first half-speed crossing
+// on both sides, and cancel background drift in the signed tangential pair.
+function jet(w,d){
+ const {dx,dy,dz,sin,cos,flat,at}=w.pose
+ const axial=r=>{
+  const [u,v,z]=w.sample(...at(d,r))
+  return u*dx+v*dy+z*dz
+ }
+ const tangent=r=>{
+  const [u,v,z]=w.sample(...at(d,r))
+  return v*flat-dy*(u*sin+z*cos)
+ }
+ const center=axial(0)
+ let width=0
+ for(const side of [-1,1]){
+  let r=0
+  while(r<.6&&axial(side*r)>center/2)r+=.005
+  width+=r/2
+ }
+ return {center,width,spin:(tangent(.15)-tangent(-.15))/2}
+}
+for(const angle of [-35,0,35])for(const fan of [1,2,3]){
+ const w=run({angle,fan}),near=jet(w,.35),mid=jet(w,.736),far=jet(w,1.2)
+ assert(near.center>.49*fan&&near.center<.57*fan&&near.center>mid.center&&mid.center>far.center&&far.center>0)
+ assert(near.width>.24&&near.width<.32&&near.width<mid.width&&mid.width<far.width&&far.width<.43)
+ assert(near.spin>.02*fan&&near.spin>mid.spin&&mid.spin>0)
+}
+show('PASS axial decay, spreading and swirl at both pitch limits and level',[1,2,3])
+
+{
+ const chair=(x,y,z)=>[.705+x*Math.cos(.694)+z*Math.sin(.694),y,-.359-x*Math.sin(.694)+z*Math.cos(.694)]
+ // The segment can enter and leave a narrow spindle within a single tick.
+ for(const x of [0,.04])assert.equal(blocked(...chair(x,.7,.185),...chair(x,.7,.25)),x===0)
+ for(const z of [-.32,-.2735])assert.equal(blocked(-2.34,.38,z),z===-.32)
+ const w=run({fan:3,yaw:29,angle:-5},0)
+ assert(w.dust.every(p=>!blocked(p.x,p.y,p.z)))
+ advance(w,192)
+ assert(w.dust.every(p=>!blocked(p.x,p.y,p.z)))
+ const wake=speed(w,chair(0,.89,.39)),edge=speed(w,chair(-.30,.89,.39))
+ assert(wake<.35&&edge>2*wake&&edge>.5)
+ const flow=new World()
+ flow.u.fill(0);flow.v.fill(1);flow.w.fill(0);flow.t.fill(22);flow.solve()
+ const above=speed(flow,[-2.3125,.8125,-.3125]),side=speed(flow,[-2.1875,.4375,-.3125])
+ assert(above>.8&&above<.93&&side>.89)
+ show('PASS chair and radiator gaps, wakes and bypass',{wake,edge,above,side})
+}
+
 const fan=run({fan:3,angle:10,sweep:90,period:6},0)
 const fixedAt=orientation(fan).at(.736)
 const sides=[]
