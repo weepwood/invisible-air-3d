@@ -156,11 +156,33 @@ export class World{
   drag(this)
   if(this.kernel)this.kernel.project()
   else{
+   // Form the pressure RHS with the same no-through-flow condition as
+   // the final velocity. Keep the unprojected sources in A/B/C.
    for(let k=0;k<rows.length;k+=3)for(let i=rows[k],end=rows[k+1];i<end;i++){
-    d[i]=-.5*(A[i+1]-A[i-1]+B[i+X]-B[i-X]+C[i+S]-C[i-S]);p[i]*=.8
+    u[i]=solid[i+1]||solid[i-1]?0:A[i]
+    v[i]=solid[i+X]||solid[i-X]?0:B[i]
+    w[i]=solid[i+S]||solid[i-S]?0:C[i]
    }
-   for(let q=0;q<6;q++)for(let k=0;k<rows.length;k+=3)for(let i=rows[k],end=rows[k+1];i<end;i++){
-    p[i]=(d[i]+p[i+1]+p[i-1]+p[i+X]+p[i-X]+p[i+S]+p[i-S])*sum[i]
+   let rhs=0
+   for(let k=0;k<rows.length;k+=3)for(let i=rows[k],end=rows[k+1];i<end;i++){
+    d[i]=-.5*(u[i+1]-u[i-1]+v[i+X]-v[i-X]+w[i+S]-w[i-S])
+    rhs+=d[i]*d[i];p[i]*=.95
+   }
+   // Warm-started SOR. Test the whole field after sweeps 4 and 7,
+   // never exceeding 10 even for a sudden change of forcing.
+   for(let q=1;q<=10;q++){
+    for(let k=0;k<rows.length;k+=3)for(let i=rows[k],end=rows[k+1];i<end;i++){
+     const target=(d[i]+p[i+1]+p[i-1]+p[i+X]+p[i-X]+p[i+S]+p[i-S])*sum[i]
+     p[i]+=1.25*(target-p[i])
+    }
+    if(q===4||q===7){
+     let error=0
+     for(let k=0;k<rows.length;k+=3)for(let i=rows[k],end=rows[k+1];i<end;i++){
+      const r=d[i]+p[i+1]+p[i-1]+p[i+X]+p[i-X]+p[i+S]+p[i-S]-p[i]/sum[i]
+      error+=r*r
+     }
+     if(error<=.07*.07*rhs)break
+    }
    }
    for(let k=0;k<rows.length;k+=3)for(let i=rows[k],end=rows[k+1];i<end;i++){
     u[i]=solid[i+1]||solid[i-1]?0:A[i]-.5*(p[i+1]-p[i-1])

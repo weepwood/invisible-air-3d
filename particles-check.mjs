@@ -202,7 +202,8 @@ console.log('PASS • paused fades • instant motion opt-out • smooth reversa
 
 // A selected sample's ticks stay on the ring-buffer path through wraparound.
 const point=still.dust[0]
-Object.assign(point,{x:0,y:1,z:0})
+// Keep this straight trajectory above the chair so no corner guards are inserted.
+Object.assign(point,{x:0,y:1.2,z:0})
 stillState.layers.wind=stillState.layers.heat=false
 paint(535)
 for(let i=1;i<=53;i++){

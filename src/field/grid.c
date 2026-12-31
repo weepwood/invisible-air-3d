@@ -1,6 +1,6 @@
 // Hot loops for the 40 x 24 x 32 grid. Arithmetic in double precision, one
 // rounding to Float32 at the same assignments as the JavaScript reference.
-// No fast-math, FMA, iteration reordering, changed boundaries or fewer sweeps.
+// Keep the sweep order and residual tests identical to World.solve().
 enum { X=40, Y=24, Z=32, S=X*Y, N=S*Z, ROWS=4*3*Y*Z };
 typedef struct {
  float u[N],v[N],w[N],t[N],p[N],d[N],A[N],B[N],C[N],D[N],weight[N];
@@ -44,21 +44,46 @@ void transport(int length,int swapped){
  }
 }
 
-void project(int length){
+int project(int length){
  Grid *r=&grid;
  const int *rows=r->rows;
  const float *a=r->A,*b=r->B,*c=r->C;
  float *p=r->p,*d=r->d;
  const unsigned char *s=r->solid;
+ // Apply the wall condition before taking the divergence, too.
  for(int k=0;k<length;k+=3){
   for(int i=rows[k],end=rows[k+1];i<end;i++){
-   d[i]=-.5*((double)a[i+1]-a[i-1]+b[i+X]-b[i-X]+c[i+S]-c[i-S]);
-   p[i]*=.8;
+   r->u[i]=s[i+1]||s[i-1]?0:a[i];
+   r->v[i]=s[i+X]||s[i-X]?0:b[i];
+   r->w[i]=s[i+S]||s[i-S]?0:c[i];
   }
  }
- for(int q=0;q<6;q++)for(int k=0;k<length;k+=3){
+ double rhs=0;
+ for(int k=0;k<length;k+=3){
   for(int i=rows[k],end=rows[k+1];i<end;i++){
-   p[i]=((double)d[i]+p[i+1]+p[i-1]+p[i+X]+p[i-X]+p[i+S]+p[i-S])*r->weight[i];
+   d[i]=-.5*((double)r->u[i+1]-r->u[i-1]+r->v[i+X]-r->v[i-X]+r->w[i+S]-r->w[i-S]);
+   rhs+=(double)d[i]*d[i];
+   p[i]*=.95;
+  }
+ }
+ int q=0;
+ while(q<10){
+  q++;
+  for(int k=0;k<length;k+=3){
+   for(int i=rows[k],end=rows[k+1];i<end;i++){
+    double target=((double)d[i]+p[i+1]+p[i-1]+p[i+X]+p[i-X]+p[i+S]+p[i-S])*r->weight[i];
+    p[i]+=1.25*(target-p[i]);
+   }
+  }
+  if(q==4||q==7){
+   double error=0;
+   for(int k=0;k<length;k+=3){
+    for(int i=rows[k],end=rows[k+1];i<end;i++){
+     double residual=(double)d[i]+p[i+1]+p[i-1]+p[i+X]+p[i-X]+p[i+S]+p[i-S]-(double)p[i]/r->weight[i];
+     error+=residual*residual;
+    }
+   }
+   if(error<=.07*.07*rhs)break;
   }
  }
  for(int k=0;k<length;k+=3){
@@ -68,4 +93,5 @@ void project(int length){
    r->w[i]=s[i+S]||s[i-S]?0:c[i]-.5*((double)p[i+S]-p[i-S]);
   }
  }
+ return q;
 }
