@@ -120,7 +120,7 @@ const thermalShader=`
   vec3 warm=mix(vec3(1.,.27,.105),vec3(1.,.673,.151),t*t);
   gl_FragColor=vec4(fleck.y<0.?cool:warm,opacity*weight*t*fleck.z);
  }`
-function cloud(root,name,capacity,shader,opacity,lag,order,motes=false,thermal=false){
+function cloud(root,name,capacity,shader,opacity,shared,order,motes=false,thermal=false){
  const geo=new T.BufferGeometry()
  const attr=(name,count)=>{
   const a=new T.BufferAttribute(new Float32Array(capacity*count),count)
@@ -133,11 +133,11 @@ function cloud(root,name,capacity,shader,opacity,lag,order,motes=false,thermal=f
  if(prior)dynamic.push(prior)
  const mat=new T.ShaderMaterial({transparent:true,depthWrite:false,toneMapped:false,
   blending:thermal?T.NormalBlending:T.AdditiveBlending,
-  uniforms:{size:{value:1},opacity,lag},defines:motes?{MOTES:1}:thermal?{FIELD:1}:{},vertexShader:vertex,fragmentShader:'uniform float opacity;\n'+shader})
+  uniforms:{...shared,opacity},defines:motes?{MOTES:1}:thermal?{FIELD:1}:{},vertexShader:vertex,fragmentShader:'uniform float opacity;\n'+shader})
  const object=new T.Points(geo,mat)
  object.name=name;object.renderOrder=order;object.frustumCulled=false;root.add(object)
- function done(count,scale){
-  geo.setDrawRange(0,count);mat.uniforms.size.value=scale;object.visible=count>0
+ function done(count){
+  geo.setDrawRange(0,count);object.visible=count>0
   if(count)for(const a of dynamic){
    a.clearUpdateRanges();a.addUpdateRange(0,count*a.itemSize);a.needsUpdate=true
   }
@@ -147,45 +147,36 @@ function cloud(root,name,capacity,shader,opacity,lag,order,motes=false,thermal=f
 export function effects(scene){
  const root=new T.Group();root.name='Air observations';scene.add(root)
  const fades=layerFades(),{alpha}=fades,lag={value:0}
- const dust=cloud(root,'Suspended dust',capacity,dustShader,alpha.dust,lag,5,true)
+ const shared={lag,size:{value:1}}
+ const dust=cloud(root,'Suspended dust',capacity,dustShader,alpha.dust,shared,5,true)
  const steam=plume()
- const mist=cloud(root,'Condensed droplets',140,mistShader,alpha.steam,lag,6)
- const heat=cloud(root,'Temperature field',30720,thermalShader,alpha.heat,lag,3,false,true)
+ const mist=cloud(root,'Condensed droplets',140,mistShader,alpha.steam,shared,6)
+ const heat=cloud(root,'Temperature field',30720,thermalShader,alpha.heat,shared,3,false,true)
  const paths=pathSystem(root,alpha,lag),births=new Float64Array(capacity+1).fill(-10)
  const counts={dust:0,lifted:0,steam:0,heat:0}
  const visible=makeFilter()
- let lastTick=-1,level=-1,heatCount=0,previousWorld,previousSelection,signature
+ let previousWorld,previousTick,dustKey,mistKey,heatTick,level,heatCount=0
 
  function burst(w){
-  paths.lift(w);signature=null
+  paths.lift(w);dustKey=null
   for(const id of w.liftedIds)births[id]=w.time
  }
  function clear(){
-  previousWorld=null;signature=null;fades.finish();paths.clear();steam.clear();births.fill(-10);lastTick=-1;level=-1
+  previousWorld=null;fades.finish();paths.clear();steam.clear();births.fill(-10)
  }
- // Only this uniform changes between solver steps. It is shared by every
- // particle, trail, tip and heat field. The CPU history stays untouched.
+ // Interpolation uses the same lag as the shaders and leaves history intact.
  const start=new T.Vector3()
  function displayPoint(q,out){
   if(!lag.value)return out.copy(q)
   paths.previous(q,start)
   return out.copy(q).lerp(start,lag.value)
  }
- function draw(state,lum,width,height,now=performance.now(),mix=1){
-  lag.value=1-mix;paths.sample()
-  const {w,look,tracked}=state,scale=height/900,layers=fades.sample(state,now)
-  // Everything handed to the GPU is in world space. Camera-only frames
-  // need a new projection, but not a new copy of every trajectory.
-  const key=[w.tick,w.lamp,w.cup,w.curtain,lum,width,height,layers.wind,layers.dust,layers.heat,
-   look.density,look.brightness,look.trail,look.heat,layers.steam,look.beamOnly].join('|')
-  if(previousWorld===w&&previousSelection===tracked&&signature===key)return
-  previousWorld=w;previousSelection=tracked;signature=key
-  paths.capture(w)
+ function drawDust(w,look,lum,enabled){
   let count=0,lifted=0
   // At the natural 100% setting the shuffled subset contains every
   // suspended ID. Skip constructing it without changing drawing order.
-  const mask=layers.dust&&(look.density<100||look.beamOnly)?visible(w,look):null
-  if(layers.dust)for(const q of w.dust){
+  const mask=enabled&&(look.density<100||look.beamOnly)?visible(w,look):null
+  if(enabled)for(const q of w.dust){
    if(mask?!mask[q.id]:q.state!=='air')continue
    const {x,y,z,id}=q,t=textureSeed[id]
    const sunlight=lum*beam(x,y,z)
@@ -204,26 +195,42 @@ export function effects(scene){
    dust.where.setXYZ(count,x,y,z);dust.motion.setXYZ(count,q.vx,q.vy,q.vz)
    dust.style.setXYZW(count++,q.size*(13+sunlight*11+wake*12),a,t,Math.min(1,sunlight+.54*wake+2*spill))
   }
-  dust.done(count,scale)
+  dust.done(count)
   counts.dust=count;counts.lifted=lifted
-  counts.steam=steam.draw(mist,w,lum,layers.steam,scale)
-  paths.display(state,width,height,layers)
-  if(layers.heat){
-   if(lastTick!==w.tick||level!==look.heat){
-    heatCount=0;level=look.heat;lastTick=w.tick
-    thermalGrid(w,(x,y,z,d,old)=>{
-     heat.where.setXYZ(heatCount,x,y,z)
-     const t=Math.tanh(d*.164)
-     heat.style.setXYZW(heatCount++,401,t,.00122*look.heat,Math.abs(old)>.39?Math.tanh(old*.164):t)
-    })
-   }
-   heat.done(heatCount,scale)
-  }else heat.object.visible=false
+ }
+ function draw(state,lum,width,height,now=performance.now(),mix=1){
+  lag.value=1-mix;paths.sample()
+  shared.size.value=height/900
+  const {w,look}=state,layers=fades.sample(state,now)
+  const stepChanged=previousWorld!==w||previousTick!==w.tick
+  if(previousWorld!==w)heatTick=-1
+  previousWorld=w;previousTick=w.tick
+  if(stepChanged)paths.capture(w)
+  const motes=[layers.dust,w.lamp,w.curtain,lum,look.density,look.brightness,look.beamOnly].join('|')
+  if(stepChanged||dustKey!==motes){
+   dustKey=motes;drawDust(w,look,lum,layers.dust)
+  }
+  const droplets=[layers.steam,w.lamp,w.cup,lum].join('|')
+  if(stepChanged||mistKey!==droplets){
+   mistKey=droplets;counts.steam=steam.draw(mist,w,lum,layers.steam)
+  }
+  paths.display(state,width,height,layers,stepChanged)
+  // The field may have been hidden for several ticks.
+  if(layers.heat&&(heatTick!==w.tick||level!==look.heat)){
+   heatCount=0;level=look.heat;heatTick=w.tick
+   thermalGrid(w,(x,y,z,d,old)=>{
+    heat.where.setXYZ(heatCount,x,y,z)
+    const t=Math.tanh(d*.164)
+    heat.style.setXYZW(heatCount++,401,t,.00122*look.heat,Math.abs(old)>.39?Math.tanh(old*.164):t)
+   })
+   heat.done(heatCount)
+  }
   counts.heat=layers.heat?heatCount:0
+  heat.object.visible=counts.heat>0
  }
  function checkpoint(){
   const times=births.slice(),resume=paths.checkpoint(),restoreMist=steam.checkpoint()
-  return ()=>{births.set(times);resume();restoreMist();signature=null;lastTick=-1}
+  return ()=>{births.set(times);resume();restoreMist();previousWorld=null}
  }
  return {root,draw,fades,visible,displayPoint,lag,advance(w){paths.advance(w);steam.advance(w)},clear,burst,counts,checkpoint}
 }

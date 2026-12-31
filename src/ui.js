@@ -1,4 +1,6 @@
 import {popups} from './popups.js'
+import {watchPanels} from './compat.js'
+import {nativeKey} from './keyboard.js'
 import {shortcuts} from './quick.js'
 import {$,icon} from './icons.js'
 import {World} from './physics.js'
@@ -486,7 +488,7 @@ export function interface3D(state,api){
  }
  function keys(e){
   if(e.key==='Tab')css('keyboard',true)
-  if(state.busy||modal.open||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return
+  if(state.busy||modal.open||nativeKey(e))return
   if(e.key==='Escape'){
    if(immersed)immersive(false)
    else if(mode!=='explore')explore()
@@ -495,11 +497,10 @@ export function interface3D(state,api){
    else dismiss()
    return
   }
-  if(e.target.tagName==='INPUT'&&e.code!=='Space')return
   if(e.code==='KeyF'&&!e.repeat)immersive(!immersed)
   if(!immersed&&e.key==='?'&&!e.repeat)$('help').click()
   if(mode==='models')return
-  if(e.code==='Space'&&!(body.classList.contains('keyboard')&&e.target.tagName==='BUTTON')){
+  if((e.code==='Space'||e.key===' ')&&!$('play').disabled){
    e.preventDefault();if(!e.repeat)$('play').click()
   }
   if(e.code==='KeyP'&&!e.repeat&&mode==='explore'&&!immersed)$('probeShortcut').click()
@@ -510,8 +511,7 @@ export function interface3D(state,api){
   if(button&&!(button==='hotspots'&&mode==='labs'))$(button).click()
  }
  function init(){
-  const resize=new ResizeObserver(()=>{if(mode!=='models')viewChanged()})
-  for(const el of [editor,task])resize.observe(el)
+  watchPanels([editor,task],()=>{if(mode!=='models')viewChanged()})
   const dismissGuide=()=>{$('guide').hidden=true}
   if(location.hash)dismissGuide()
   else{

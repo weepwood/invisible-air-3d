@@ -3,8 +3,9 @@ import {build} from 'esbuild'
 import fs from 'node:fs'
 import {createRequire} from 'node:module'
 const pw=createRequire(import.meta.url)(process.env.PW_PATH||'playwright-core')
-const samples=Number(process.env.SAMPLES||192)
-if(!Number.isInteger(samples)||samples<6)throw Error('SAMPLES must be an integer >= 6')
+// Match the published lightmaps. The native baker reads a signed int.
+const samples=Number(process.env.SAMPLES||512)
+if(!Number.isInteger(samples)||samples<6||samples>2147483647)throw Error('SAMPLES must be an integer between 6 and 2147483647')
 fs.mkdirSync('cache',{recursive:true})
 const code=(await build({entryPoints:['bake/scene.js'],bundle:true,write:false,format:'iife',loader:{'.webp':'dataurl'}})).outputFiles[0].text
 const b=await pw.chromium.launch()

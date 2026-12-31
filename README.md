@@ -43,6 +43,18 @@ npm test
 
 空气网格为 40 × 24 × 32，每个模拟秒计算 24 步。流畅播放使用相邻两步的状态绘制连续运动，探针和实验读数取完整模拟步。暂停、单步或保存图片时显示精确的模拟时刻。播放时画布保持原有静帧像素密度，不随负载降低分辨率和粒子显示比例。
 
-`src/field/grid.c` 的 WebAssembly 模块已内嵌，浏览器禁用 WebAssembly 时可使用 JavaScript 实现。仅修改网格内核后需要用 Zig 或 Clang 运行 `node build-grid.mjs` 重建模块。光照贴图随项目提供，若变更模型或烘焙输入，可用 `sh bake/run.sh` 重新烘焙。
+`src/field/grid.c` 的 WebAssembly 模块已内嵌，浏览器禁用 WebAssembly 时可使用 JavaScript 实现。仅修改网格内核后需要用 Zig 或 Clang 运行 `node build-grid.mjs` 重建模块。
+
+### 重新烘焙光照
+
+普通构建沿用仓库内的贴图。变更模型或烘焙输入后，除了 `npm ci`，还需准备 Playwright Core 及配套 Chromium、C++17 编译器和 `cwebp`。若 Playwright Core 单独安装，可将 `PW_PATH` 指向其包目录。
+
+```sh
+sh bake/run.sh
+```
+
+默认与[发布清单](assets/scene.json)一致，三轮漫反射分别采样 512、128、42 次，台灯采样上限为 48 次。发布前若需重烘焙，可用 `SAMPLES=512 sh bake/run.sh` 明确覆盖环境中的设置。用 `node -p "require('./assets/scene.json')"` 核对 `firstBounce`、`secondBounce`、`thirdBounce`、`lampSamples` 四项。
+
+**烘焙成功会覆盖 `assets/` 中的四张光照贴图和 `scene.json`。** 若要用较快的 `SAMPLES=192 sh bake/run.sh` 预览，请在独立副本中运行。预览的三轮采样为 192、48、16 次，台灯上限仍为 48 次。
 
 本项目使用 [Three.js](https://threejs.org/)，许可声明见 [THREE-LICENSE.txt](THREE-LICENSE.txt)。

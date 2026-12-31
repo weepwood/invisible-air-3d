@@ -15,7 +15,12 @@ const [engine='chromium',file='dist/Invisible-Air-3D.html']=process.argv.slice(2
    await p.addInitScript(mode=>{
     window.attempts=0
     const bitmap=window.createImageBitmap?.bind(window)
-    if(mode==='missing')Object.defineProperty(Uint8Array,'fromBase64',{value:undefined})
+    if(mode==='missing'){
+     for(const [target,key] of [[Uint8Array,'fromBase64'],[HTMLImageElement.prototype,'decode'],
+      [Array.prototype,'findLast'],[Array.prototype,'at'],[window,'ResizeObserver']]){
+      Object.defineProperty(target,key,{configurable:true,writable:true,value:undefined})
+     }
+    }
     if(bitmap)window.createImageBitmap=(...args)=>{
      attempts++
      if(mode==='reject')return Promise.reject(new Error('Simulated unsupported image format'))
@@ -23,7 +28,9 @@ const [engine='chromium',file='dist/Invisible-Air-3D.html']=process.argv.slice(2
     }
    },mode)
    await p.goto(pathToFileURL(path.resolve(file)).href+'#view-1')
-   await p.waitForFunction(()=>window.ready,null,{timeout:60000})
+   await p.waitForFunction(()=>window.ready||document.querySelector('#load button')?.hidden===false,null,{timeout:60000})
+   assert(await p.evaluate(()=>!!window.ready),await p.locator('#load').textContent())
+   assert.equal(await p.evaluate(()=>air.room.mapping.signature),1259347111)
    const result=await p.evaluate(async()=>{
     const {renderer:r,room}=air
     await new Promise(f=>requestAnimationFrame(()=>requestAnimationFrame(f)))
@@ -40,6 +47,19 @@ const [engine='chromium',file='dist/Invisible-Air-3D.html']=process.argv.slice(2
    assert.equal(result.gl,0);assert.deepEqual(errors,[])
    await p.close()
   }
-  console.log('PASS',engine,'identical bitmap and fallback map rendering')
+  // A failed HTML image decode must surface a useful message, even when
+  // graphics initialization succeeded. The expected console error is separate.
+  const failed=await browser.newPage()
+  failed.on('pageerror',e=>errors.push(e.message))
+  await failed.addInitScript(()=>{
+   HTMLImageElement.prototype.decode=()=>Promise.reject(new Error('Simulated damaged image'))
+  })
+  await failed.goto(pathToFileURL(path.resolve(file)).href)
+  await failed.locator('#load button').waitFor({state:'visible',timeout:60000})
+  assert.match(await failed.locator('#load small').innerText(),/WebP/)
+  assert(!await failed.evaluate(()=>window.ready))
+  assert.deepEqual(errors,[])
+  await failed.close()
+  console.log('PASS',engine,'identical bitmap and fallback rendering, layout signature and decode failure message')
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

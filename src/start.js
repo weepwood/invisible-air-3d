@@ -1,3 +1,4 @@
+import {watchMotion,startupFailure} from './compat.js'
 import {playbackSurface} from './playback.js'
 import {indexRigid} from './indices.js'
 import {retainedRoom} from './backdrop.js'
@@ -38,8 +39,11 @@ const details={
  Chair:[[1.521,1.572,2.656],[.727,.991,-.358]],
  Radiator:[[-.519,.93,-.176],[-2.247,.552,-.299]]
 }
+let stage='graphics'
 async function boot(){
+ $('load').querySelector('small').textContent='正在载入书房与光线…'
  const renderer=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true,powerPreference:'high-performance'})
+ stage='scene'
  const develop=lens(renderer)
  renderer.info.autoReset=false
  const canvas=renderer.domElement
@@ -49,10 +53,13 @@ async function boot(){
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(34,1,.025,90)
  // Decode the room textures and baked maps together. While they decode,
  // initialize the lighting environment, which has no dependency on either.
- const model=createRoom().then(room=>{indexRigid(room);return room})
- const assets=Promise.all([model,loadLightingMaps()])
- environment(scene,renderer)
- const [room,maps]=await assets
+ stage='assets'
+ const [room,maps]=await Promise.all([
+  createRoom().then(room=>{indexRigid(room);return room}),
+  Promise.resolve().then(loadLightingMaps),
+  Promise.resolve().then(()=>environment(scene,renderer))
+ ])
+ stage='scene'
  scene.add(room.root)
  const adjust=light(scene,renderer,room,maps),fx=effects(scene)
  const backdrop=retainedRoom(renderer,scene,camera,fx)
@@ -202,7 +209,7 @@ async function boot(){
   invalidate()
  })
  window.addEventListener('resize',resize)
- preference.addEventListener('change',ev=>{
+ watchMotion(preference,ev=>{
   reduced=ev.matches
   if(reduced){
    fx.fades.finish();gallery3.stop();invalidate()
@@ -358,4 +365,7 @@ async function boot(){
  window.air={motion,backdrop,camera,state,setShot,gallery3,render,renderer,room,fx,ui,advance}
  started=true;wake()
 }
-boot().catch(e=>{console.error(e.message,e.stack);$('load').textContent='三维场景未能加载，请在支持 WebGL 2 的浏览器中重新打开。'})
+boot().catch(error=>{
+ startupFailure($('load'),stage,error)
+ console.error(error)
+})

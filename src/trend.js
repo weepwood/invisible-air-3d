@@ -29,7 +29,7 @@ export function drawChart(line,field,other){
  plot.dataset.field=field
  plot.querySelector('.actual').setAttribute('d',path(values))
  plot.querySelector('.reference').setAttribute('d',path(control))
- plot.querySelector('circle').setAttribute('cy',y(values.at(-1)))
+ plot.querySelector('circle').setAttribute('cy',y(values[values.length-1]))
  $('scaleHigh').textContent=fmt(high)
  $('scaleLow').textContent=fmt(low)
  $('plotTime').textContent='近 12 s · '+unit

@@ -1,4 +1,5 @@
 import {$} from './icons.js'
+import {nativeKey} from './keyboard.js'
 
 // One transient menu at a time. Keep all canvas targets in CSS coordinates.
 export function popups(){
@@ -63,6 +64,7 @@ export function popups(){
   if(panel&&!panel.contains(e.target)&&!source.contains(e.target)&&!e.target.closest('[data-popup]'))close()
  })
  document.addEventListener('keydown',e=>{
+  if(nativeKey(e))return
   const k=e.key
   if(!panel){
    if(k==='ArrowDown'&&e.target.dataset.popup){e.preventDefault();show(e.target,true)}
@@ -76,7 +78,7 @@ export function popups(){
    e.preventDefault()
    const i=list.indexOf(e.target)
    list[k==='Home'?0:k==='End'?list.length-1:(i+(k==='ArrowDown'?1:-1)+list.length)%list.length].focus()
-  }else if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&/^(Key[FPHDWT]|Digit[1-5]|Slash)$/.test(e.code))close()
+  }else if(/^(Key[FPHDWT]|Digit[1-5]|Slash)$/.test(e.code))close()
  },true)
  window.addEventListener('resize',()=>{if(panel){if(source.id!=='mobileTime'&&!source.offsetWidth)close();else position()}})
  return {close}

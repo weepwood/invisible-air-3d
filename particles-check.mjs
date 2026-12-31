@@ -3,6 +3,7 @@
 import * as T from 'three'
 import {World} from './src/physics.js'
 import {effects,natural} from './src/effects.js'
+import {combined} from './src/examples.js'
 import assert from 'node:assert/strict'
 const w=new World(),reference=new World(),fx=effects(new T.Scene())
 const state={w,look:{...natural},tracked:null,layers:{dust:true,wind:false,heat:false}}
@@ -131,6 +132,17 @@ for(let i=1;i<=53;i++){
 // No particle was being tracked during those steps.
 stillState.tracked=point
 paint(550)
+// After wrapping, both edges must use the same centre and tangent, including
+// the previous step for interpolation. Only their expansion signs differ.
+const ribbon=layer('Selected particle path').geometry.attributes
+for(let i=0;i<40;i++)for(let edge=0;edge<2;edge++){
+ const j=2*i+edge,delta=i===0||i===39?.02:.04
+ assert.equal(ribbon.style.getX(j),edge?1:-1)
+ assert(Math.abs(ribbon.position.getX(j)-(14+i)*.02)<1e-6)
+ assert(Math.abs(ribbon.prior.getX(j)-(13+i)*.02)<1e-6)
+ assert(Math.abs(ribbon.tangent3.getX(j)-delta)<1e-6)
+ assert(Math.abs(ribbon.priorTangent.getX(j)-delta)<1e-6)
+}
 const tips=layer('Current tips').geometry
 assert.equal(tips.drawRange.count,6)
 for(let i=0;i<6;i++){
@@ -183,4 +195,52 @@ console.log('PASS • retrospective selection while paused • fresh segment aft
  mock.cup=86;engine.draw(visible,1,1440,900)
  assert.deepEqual(position(),before)
  console.log('PASS • history of a passing gust, undo, steady pause when refilling')
+}
+
+// Isolate each control on the paused combined preset. Include every attribute
+// and the ribbon indices, since setting needsUpdate increments their versions.
+{
+ const room=Object.assign(new World(),combined.room)
+ const view={w:room,look:{...natural,...combined.look},layers:{...combined.layers},tracked:null}
+ fx.clear()
+ for(let i=0;i<combined.ticks;i++){room.advance();fx.advance(room)}
+ const draw=(width=1440,height=900)=>fx.draw(view,room.curtain,width,height)
+ const dust='Suspended dust',mist='Condensed droplets',heat='Temperature field'
+ const lines='Air currents',tips='Current tips',track='Selected particle path'
+ const active=[dust,mist,heat,lines,tips]
+ const versions=name=>{
+  const g=layer(name).geometry
+  return [...Object.values(g.attributes),g.index].map(a=>a?.version).join(',')
+ }
+ function updates(expected,...size){
+  const names=[...active,track],before=names.map(versions)
+  draw(...size)
+  assert.deepEqual(names.filter((name,i)=>versions(name)!==before[i]),expected)
+ }
+ draw()
+ for(const name of active)assert(layer(name).visible&&layer(name).geometry.drawRange.count>0,name)
+ updates([])
+ const effect=layer(dust).geometry.attributes.effect,brightness=effect.getY(0),version=effect.version
+ view.look.brightness=110
+ fx.fades.set(view,'dust',true,false)
+ updates([dust])
+ assert.equal(effect.version,version+1)
+ assert(Math.abs(effect.getY(0)/brightness-1.1)<1e-6)
+ view.look.trail=.25;updates([lines])
+ view.look.heat=115;updates([heat,lines,tips])
+ room.cup=78;updates([mist])
+ room.lamp=false;updates([dust,mist])
+ view.tracked=room.dust.find(p=>p.state==='air');updates([tips,track])
+ view.look.brightness=100;updates([dust])
+ updates([],960,600)
+ for(const name of [dust,mist,heat])assert.equal(layer(name).material.uniforms.size.value,600/900)
+ for(const name of [lines,track])assert.deepEqual(layer(name).material.uniforms.screenSize.value.toArray(),[960,600])
+ assert.equal(layer(tips).material.uniforms.factor.value,.78)
+ room.advance();fx.advance(room);updates([...active,track])
+ view.layers.heat=false;draw()
+ assert(!layer(heat).visible&&fx.counts.heat===0)
+ room.advance();fx.advance(room);draw()
+ view.layers.heat=true;updates([heat,lines,tips])
+ assert(layer(heat).visible&&fx.counts.heat>0)
+ console.log('PASS • paused brightness changes only dust • independent trails, tips, mist, heat and resize')
 }

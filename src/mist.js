@@ -43,9 +43,9 @@ export function plume(){
    if(fresh||born){p.px=p.x;p.py=p.y;p.pz=p.z}
   }
  }
- function draw(mist,w,lum,enabled,scale){
+ function draw(mist,w,lum,enabled){
   advance(w)
-  if(!enabled||w.cup<=34){mist.done(0,scale);return 0}
+  if(!enabled||w.cup<=34){mist.done(0);return 0}
   let i=0
   const light=(.103+.776*lum+(w.lamp?.145:0))*ratio(w)
   for(const {arm,h,x,y,z,px,py,pz,phase} of samples){
@@ -53,7 +53,7 @@ export function plume(){
    mist.where.setXYZ(i,x,y,z);mist.prior.setXYZ(i,px,py,pz)
    mist.style.setXYZW(i++,31+151*h+arm*8,alpha,.47*Math.sin(phase+.45),phase)
   }
-  mist.done(i,scale);return i
+  mist.done(i);return i
  }
  function checkpoint(){
   const old=world,tick=last,saved=samples.map(p=>({...p}))

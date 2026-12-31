@@ -79,6 +79,12 @@ function strokeBatch(root,count,name,alpha,lag,tracked=false){
  root.add(mesh)
  let cursor=0,index=0
  function begin(){cursor=index=0}
+ // Both edges of a ribbon share the same centre and tangent. Write each
+ // vec3 twice so the ring samples and differences are evaluated only once.
+ function pair(attr,x,y,z){
+  const a=attr.array,k=cursor*3
+  a[k]=a[k+3]=x;a[k+1]=a[k+4]=y;a[k+2]=a[k+5]=z
+ }
  function push(t,maxCount,gain,thermal){
   const length=Math.min(maxCount,t.length,capacity)
   if(length<2||gain<.002)return
@@ -99,16 +105,15 @@ function strokeBatch(root,count,name,alpha,lag,tracked=false){
     ix[index++]=b-2;ix[index++]=b-1;ix[index++]=b
     ix[index++]=b-1;ix[index++]=b+1;ix[index++]=b
    }
-   for(let f=-1;f<=1;f+=2){
-    prior.setXYZ(cursor,a[prev],a[prev+1],a[prev+2])
-    priorTangent.setXYZ(cursor,a[right]-a[left],a[right+1]-a[left+1],a[right+2]-a[left+2])
-    pos.setXYZ(cursor,a[p],a[p+1],a[p+2])
-    tangent.setXYZ(cursor,a[hi]-a[lo],a[hi+1]-a[lo+1],a[hi+2]-a[lo+2])
-    style.setXYZW(cursor,f,intensity,width,thermal);cursor++
-   }
+   pair(prior,a[prev],a[prev+1],a[prev+2])
+   pair(priorTangent,a[right]-a[left],a[right+1]-a[left+1],a[right+2]-a[left+2])
+   pair(pos,a[p],a[p+1],a[p+2])
+   pair(tangent,a[hi]-a[lo],a[hi+1]-a[lo+1],a[hi+2]-a[lo+2])
+   style.setXYZW(cursor++,-1,intensity,width,thermal)
+   style.setXYZW(cursor++,1,intensity,width,thermal)
   }
  }
- function finish(width,height){
+ function finish(){
   geo.setDrawRange(0,index)
   if(index){
    indices.clearUpdateRanges()
@@ -119,11 +124,13 @@ function strokeBatch(root,count,name,alpha,lag,tracked=false){
    a.clearUpdateRanges()
    if(cursor){a.addUpdateRange(0,cursor*a.itemSize);a.needsUpdate=true}
   }
-  material.uniforms.screenSize.value.set(width,height)
-  material.uniforms.weight.value=Math.max(.83,Math.min(1.95,height/770))
   mesh.visible=cursor>0
  }
- return {mesh,begin,push,finish}
+ function resize(width,height){
+  material.uniforms.screenSize.value.set(width,height)
+  material.uniforms.weight.value=Math.max(.83,Math.min(1.95,height/770))
+ }
+ return {mesh,begin,push,finish,resize}
 }
 function path(){return {xyz:new Float32Array(historySize*3),next:0,length:0,life:0,age:0,span:1,wait:0,x:0,y:0,z:0,scale:1,temperature:22,speed:0}}
 function append(t,x,y,z){
@@ -240,8 +247,8 @@ function tips(root,alpha,lag){
     prev=k
    }
   },
-  finish(height){
-   factor.value=Math.max(.78,height/960)
+  resize(height){factor.value=Math.max(.78,height/960)},
+  finish(){
    points.visible=count>0;g.setDrawRange(0,count)
    if(count)for(const a of [position,info,prior]){
     a.clearUpdateRanges();a.addUpdateRange(0,count*3);a.needsUpdate=true
@@ -303,7 +310,7 @@ export function pathSystem(root,alpha,lag){
  }
  function clear(){
   for(const t of traces)t.length=t.next=t.wait=0
-  history=dustHistory();seed=395421;fan=windowOpen=power=0;bulb=chair=false;glints.finish(0)
+  history=dustHistory();seed=395421;fan=windowOpen=power=0;bulb=chair=false;glints.finish()
   lines.mesh.visible=false;trajectory.mesh.visible=false
  }
  function advance(w){
@@ -336,10 +343,27 @@ export function pathSystem(root,alpha,lag){
    append(t,nx,ny,nz);t.age++
   }
  }
- function display(state,width,height,layers){
-  const {look,tracked}=state
-  if(tracked)history.read(tracked,record)
-  lines.begin()
+ let wind,heat,trail,selection
+ function lift(w){
+  history.lift(w)
+  if(selection&&w.liftedIds.includes(selection.id))selection=undefined
+ }
+ function display(state,width,height,layers,stepChanged){
+  lines.resize(width,height);trajectory.resize(width,height);glints.resize(height)
+  const {look,tracked=null}=state,level=layers.heat?look.heat:null
+  // Tracer tips share the flow intensity, but not the ribbon length.
+  // Only the tips also contain time marks for the selected dust sample.
+  const flowChanged=stepChanged||wind!==layers.wind||heat!==level
+  const selectionChanged=stepChanged||selection!==tracked
+  const updateLines=flowChanged||trail!==look.trail,updateTips=flowChanged||selectionChanged
+  if(!updateLines&&!updateTips)return
+  wind=layers.wind;heat=level;trail=look.trail;selection=tracked
+  if(selectionChanged){
+   trajectory.begin()
+   if(tracked){history.read(tracked,record);trajectory.push(record,capacity,.91,2)}
+   trajectory.finish()
+  }
+  if(updateLines)lines.begin()
   if(layers.heat||layers.wind)for(let i=0;i<traces.length;i++){
    const thermal=i>=windCount
    if(thermal?!layers.heat:!layers.wind)continue
@@ -350,14 +374,14 @@ export function pathSystem(root,alpha,lag){
    const bright=thermal?Math.abs(tint)*.95*look.heat/100:.42+.39*Math.min(1,t.speed*2.8)
    const alpha=age*bright*Math.min(1,t.speed*19)
    if(alpha<.012)continue
-   glints.add(t,alpha,tint)
-   lines.push(t,Math.max(2,1+Math.round(look.trail*t.span/step)),alpha,tint)
+   if(updateTips)glints.add(t,alpha,tint)
+   if(updateLines)lines.push(t,Math.max(2,1+Math.round(look.trail*t.span/step)),alpha,tint)
   }
-  if(tracked)glints.marks(record)
-  lines.finish(width,height);glints.finish(height)
-  trajectory.begin()
-  if(tracked)trajectory.push(record,capacity,.91,2)
-  trajectory.finish(width,height)
+  if(updateLines)lines.finish()
+  if(updateTips){
+   if(tracked)glints.marks(record)
+   glints.finish()
+  }
  }
  function checkpoint(){
   const saved=traces.map(t=>({...t,xyz:t.xyz.slice()}))
@@ -384,6 +408,6 @@ export function pathSystem(root,alpha,lag){
    mesh.material.needsUpdate=true
   }
  }
- return {sample,advance,display,clear,checkpoint,lift:w=>history.lift(w),
+ return {sample,advance,display,clear,checkpoint,lift,
   capture:w=>history.capture(w),previous:(p,out)=>history.previous(p,out)}
 }

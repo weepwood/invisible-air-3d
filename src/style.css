@@ -20,7 +20,8 @@ canvas{display:block;position:relative;cursor:grab}canvas:active{cursor:grabbing
 #vignette{pointer-events:none;background:linear-gradient(to bottom,#071111c4 0,#07111199 var(--top),#08131363 calc(var(--bar) + 35px),transparent calc(var(--bar) + 145px)),linear-gradient(to top,#071010ed 0,#071010c0 var(--bottom),transparent calc(var(--bottom) + 102px))}
 #load{display:grid;place-content:center;text-align:center;gap:12px;background:radial-gradient(ellipse at bottom,#213c37,#080f12 78%);z-index:15}
 #load span{font:30px var(--serif);letter-spacing:5px}
-#load small{font-size:14px;color:var(--gold)}
+#load small{font-size:14px;color:var(--gold);max-width:28em;padding:0 16px}
+#load button{justify-self:center;background:var(--control);border:1px solid var(--line)}
 #load.compact{background:#071010ab}
 #load.compact span{display:none}
 #load.compact small{padding:13px 22px;background:var(--glass);border:1px solid var(--line);border-radius:12px}

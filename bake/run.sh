@@ -3,8 +3,10 @@
 set -eu
 cd "$(dirname "$0")/.."
 node bake/scene.mjs
+# Use the validated release default or SAMPLES override recorded for this bake.
+samples=$(node -p "require('./cache/scene.json').firstBounce")
 sh bake/build.sh
-cache/baker "${SAMPLES:-192}" "${THREADS:-6}"
+cache/baker "$samples" "${THREADS:-6}"
 cwebp -quiet -q 95 -m 5 cache/filtered.ppm -o cache/filtered.webp
 cwebp -quiet -q 97 -m 5 cache/day.ppm -o cache/day.webp
 cwebp -quiet -lossless -near_lossless 93 -m 4 cache/shade.ppm -o cache/shade.webp
