@@ -13,7 +13,7 @@ uniform vec2 d;
 vec3 radiance(vec2 uv){
  vec3 c=texture2D(source,uv).rgb;
  float level=dot(c,vec3(.28,.63,.09));
- return c*smoothstep(.56,.99,level);
+ return c*smoothstep(.68,1.,level);
 }
 void main(){
  vec3 v=radiance(st+vec2(-d.x,-d.y))+radiance(st+vec2(d.x,-d.y));
@@ -31,6 +31,8 @@ void main(){
  b+=(texture2D(source,st+5.28*d).rgb+texture2D(source,st-5.28*d).rgb)*.069;
  gl_FragColor=vec4(b,1.);
 }`
+// In premultiplied colour, white is frame.a. Fade each channel's
+// gain towards white without spreading light into transparent pixels.
 const develop=`
 varying vec2 st;
 uniform sampler2D source;
@@ -43,13 +45,13 @@ void main(){
  vec3 color=frame.rgb;
  float luma=dot(color,vec3(.275,.639,.086));
  float vignette=smoothstep(.076,.54,dot(st-.5,st-.5));
- vec3 low=vec3(.021,.026,.029)*(1.-smoothstep(.015,.51,luma));
+ vec3 low=vec3(.01,.012,.014)*(1.-smoothstep(.015,.51,luma));
  color=mix(vec3(luma),color,.931);
- color+=low*frame.a;
- color+=glow*vec3(.41,.302,.182)*(1.-.75*color);
+ vec3 headroom=max(vec3(frame.a)-color,vec3(0.));
+ color+=(low+glow*vec3(.30,.22,.13))*headroom;
  color*=1.-vignette*mix(.065,.218,indoors);
  float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
- color+=grain*frame.a*(.008+.007*daylight);
+ color+=grain*min(headroom,vec3(frame.a*(.008+.007*daylight)));
  gl_FragColor=vec4(color,frame.a);
 }`
 export function lens(renderer){
@@ -81,7 +83,7 @@ export function lens(renderer){
   }
   renderer.copyFramebufferToTexture(frame)
   draw(threshold,frame,a,1/w,1/h)
-  const extent=Math.max(2,h/180)
+  const extent=Math.max(2,h/210)
   draw(spread,a.texture,b,extent/w,0)
   draw(spread,b.texture,a,0,extent/h)
   grade.uniforms.halo.value=a.texture

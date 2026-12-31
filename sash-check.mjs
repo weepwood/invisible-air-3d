@@ -7,6 +7,7 @@ import * as T from 'three'
 import {World,beam} from './src/physics.js'
 import {travel} from './src/thermal.js'
 import {curtainMotion} from './src/cloth.js'
+import {lens} from './src/lens.js'
 import {windowLight,windowLightGLSL} from './src/sash.js'
 
 // Model layout and ray tests require geometry, not decoded texture pixels.
@@ -26,7 +27,8 @@ const {light}=await import('./src/lighting.js')
 assets.deregister()
 const room=await createRoom(),scene=new T.Scene()
 const map={image:room.mapping},probes={image:{width:1542,height:3072}}
-const adjust=light(scene,{},room,[map,map,map,probes,{}])
+const renderer={}
+const adjust=light(scene,renderer,room,[map,map,map,probes,{}])
 const shafts=scene.children.flatMap(o=>o.children).find(o=>o.material?.uniforms?.stepZ)
 const haze=shafts.material
 function assemble(material){
@@ -141,10 +143,49 @@ for(const [opening,maxDust,maxVolume,maxFolds] of [
  assert(errors[0]<=maxDust&&errors[1]<=maxVolume&&errors[2]<=maxFolds,'Window mask drift at '+opening+'%')
 }
 adjust(0)
+assert.equal(renderer.toneMappingExposure,1.373)
 assert(!shafts.visible&&haze.uniforms.power.value===0)
 adjust(1,false)
+assert.equal(renderer.toneMappingExposure,1.05)
 assert(!shafts.parent.visible&&curtain.uniforms.study.value===0)
 room.sash.position.y=1.32
 adjust(1)
+assert.equal(renderer.toneMappingExposure,1.078)
 assert(shafts.visible&&shafts.parent.visible&&height.value===1.32)
 console.log('PASS • shared sash height and shader mask • five mesh ray comparisons • closed curtains and gallery')
+
+// Inspect the actual four passes. A uniform neutral patch survives both
+// normalized blurs, so its highlight response needs no spatial sampling.
+const passes=[]
+const screen={
+ domElement:{width:960,height:600},autoClear:true,
+ copyFramebufferToTexture(){},setRenderTarget(target){this.target=target},
+ render(scene){
+  const m=scene.children[0].material
+  assert(!m.toneMapped&&!m.depthWrite&&!m.depthTest)
+  if(this.target)assert.deepEqual([this.target.width,this.target.height],[240,150])
+  else assert(!this.autoClear)
+  passes.push({shader:m.fragmentShader,d:m.uniforms.d.value.clone(),target:this.target})
+ }
+}
+lens(screen)(1,true)
+assert(screen.autoClear&&screen.target===null)
+assert.equal(passes.length,4)
+const [high,horizontal,vertical,grade]=passes.map(p=>p.shader)
+assert(horizontal===vertical&&passes[0].target===passes[2].target)
+assert.equal(passes[1].d.x,600/210/960)
+assert.equal(passes[2].d.y,600/210/600)
+const [start,end]=high.match(/smoothstep\(([\d.]+),([\d.]+),level\)/).slice(1).map(Number)
+assert(start>=.65&&start<end&&end<=1,'Only highlights should seed the halo')
+const floor=grade.match(/low=vec3\(([^)]+)\)/)[1].split(',').map(Number)
+assert(floor.every(x=>x>=0&&255*x<4),'Excessive black lift')
+assert(grade.includes('headroom=max(vec3(frame.a)-color,vec3(0.))'))
+assert(grade.includes('grain*min(headroom,')&&grade.includes('vec4(color,frame.a)'))
+const gain=grade.match(/\(low\+glow\*vec3\(([^)]+)\)\)\*headroom/)[1].split(',').map(Number)
+for(const k of gain){
+ const response=x=>x+k*x*T.MathUtils.smoothstep(x,start,end)*(1-x)
+ assert.equal(response(.6),.6)
+ assert(response(.9)>.9&&response(.9)<.95)
+ assert(response(.95)<response(.99)&&response(.99)<response(1))
+}
+console.log('PASS • room and gallery exposure • highlight roll-off • retained depth and alpha')
