@@ -48,6 +48,23 @@ for(const [shader,point] of [[haze,'v'],[curtain,'roomP']]){
 const wood=assemble(room.sash.children[0].material)
 assert(!wood.fragmentShader.includes('windowLight(')&&!wood.uniforms.sashY)
 
+// Move the visible sash between ticks. The gain modifies the daylight
+// layer before the curtain blend, independently of the lamp and shadows.
+const sill=wood.uniforms.sillBounce
+assert(sill&&sill.value===0,'Missing sill bounce or changed closed-window baseline')
+for(const [lift,gain] of [[.05,-1.5],[.1,-.75],[.2,0],[.35,.125],[travel/2,.25],[travel,.9]]){
+ room.sash.position.y=1.32+lift
+ for(const power of [0,.5,1])for(const lit of [false,true]){
+  adjust(power,true,lit)
+  assert(Math.abs(sill.value-(power?gain:0))<1e-12)
+ }
+}
+adjust(1,false)
+assert.equal(sill.value,0)
+room.sash.position.y=1.32
+adjust(1)
+assert.equal(sill.value,0)
+
 // The gallery clones share the room's materials. Check both shadow programs
 // and the standard material properties that survive a glTF export.
 const materials=new Set()
@@ -58,6 +75,16 @@ function checkFinishes(){
  for(const m of materials){
   if(!m.isMeshStandardMaterial)continue
   const sh=assemble(m),type=m.finish
+  const source=sh.fragmentShader
+  assert.equal(sh.uniforms.sillBounce,sill)
+  assert(source.includes('if(sillBounce!=0.&&bakedWeight>.5&&roomP.x< -2.)'))
+  const normal=source.indexOf('vec3 geometryNormal ='),bounce=source.indexOf('bounceDay+=min(')
+  assert(normal>=0&&normal<bounce&&bounce<source.indexOf('power*bounceDay'))
+  assert(source.includes('directLight.color*=lampVisibility*'))
+  assert.equal(source.match(/directLight\.color\*=.*fillContact/g)?.length,2)
+  assert(!/reflectedLight\.direct(Diffuse|Specular)\s*\*=/.test(source))
+  assert(source.includes('reflectedLight.indirectDiffuse*=.3+occluding*(.5+.2*occluding)'))
+  assert(source.includes('reflectedLight.indirectSpecular*=mix(.075,1.,occluding)'))
   if(!surfaces[type]){
    assert(!sh.fragmentShader.includes('detailWeight'))
    if(m.map?.name==='Flora')assert.equal(m.bumpMap,null)
@@ -83,6 +110,7 @@ checkFinishes()
 room.shadowMode('live')
 checkFinishes()
 const live=assemble(fabric)
+console.log('PASS • sill bounce follows the visible sash • contact AO spares sun and lamp')
 assert.equal(live.uniforms.sashY,height)
 assert(live.fragmentShader.includes(windowLightGLSL))
 console.log('PASS • separate colour and relief • filtered gloss • gallery and thermal uniforms')

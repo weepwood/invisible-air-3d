@@ -3,6 +3,16 @@ import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js'
 import {installTransport} from './transport.js'
 import {windowLightGLSL} from './sash.js'
 import {lampPosition} from './lamp.js'
+import {travel} from './thermal.js'
+
+// First-bounce change near the sill, fitted against the sliding mesh.
+// The bottom rail briefly shades the sill before the opening clears it.
+function sillGain(lift){
+ const {smoothstep}=T.MathUtils
+ const rail=smoothstep(lift,0,.05)*(1-smoothstep(lift,.05,.15))
+ return -1.5*rail+.25*smoothstep(lift,.3,.4)+.65*smoothstep(lift,.63,travel)
+}
+
 export function environment(scene,renderer){
  const pmrem=new T.PMREMGenerator(renderer),env=new RoomEnvironment()
  scene.environment=pmrem.fromScene(env,.04).texture;pmrem.dispose();env.dispose()
@@ -33,8 +43,8 @@ export function light(scene,renderer,room,maps){
  }
  const dapples=new T.CanvasTexture(blot)
  const power={value:1},study={value:1},bulb={value:1}
- const sashY={value:room.sash.position.y}
- installTransport(room,{power,study,bulb,dapples,sashY},maps)
+ const sashY={value:room.sash.position.y},sillBounce={value:0}
+ installTransport(room,{power,study,bulb,dapples,sashY,sillBounce},maps)
  const air=new T.Group();scene.add(air)
  // Slice the scattering volume in window space. Depth testing stops the
  // contribution of each slice at any intervening furniture or moving fabric.
@@ -73,6 +83,7 @@ export function light(scene,renderer,room,maps){
  function adjust(lightOn,inRoom=true,lit=true){
    // Follow the rendered sash even between solver ticks and while paused.
    sashY.value=room.sash.position.y
+   sillBounce.value=inRoom&&lightOn>0?sillGain(sashY.value-1.32):0
    renderer.toneMappingExposure=inRoom?1.078+.295*(1-lightOn):1.05
    study.value=inRoom?1:0;air.visible=inRoom;shafts.visible=lightOn>.001
    power.value=lightOn;bulb.value=lit&&inRoom?1:0;halo.visible=lit;lamp.intensity=lit&&inRoom?1.13:0

@@ -54,6 +54,7 @@ uniform sampler2D dapples;
 uniform float power;
 uniform float study;
 uniform float bulb;
+uniform float sillBounce;
 `
 
 // The roughness levels are prefiltered in linear radiance, then stored with a
@@ -151,6 +152,9 @@ const readMaps=`
   clothLight=behind*behind*(.8*(1.-power));
  }
  float localAO=mix(1.,dataSample.r,bakedWeight);
+ float occluding=localAO*(1.56-.56*localAO);
+ // Only the fill lights lack their own visibility test.
+ float fillContact=mix(.54,1.,occluding);
  float lampVisibility=mix(1.,dataSample.b,bakedWeight);
  float bulbBounce=dataSample.g*dataSample.g*.5;
 `
@@ -165,15 +169,23 @@ const sunMask=`
  float penumbra=texture2D(dapples,vec2((apertureUV.x-.69)/2.,(apertureUV.y+1.38)/2.15),.6).r;
  directLight.color*=mix(.35,aperture*(.965-.74*penumbra)*(1.-.42*smoothstep(.03,.69,apertureUV.y)),study);
  #else
- directLight.color*=mix(1.,localAO*.82+.09,study);
+ directLight.color*=mix(1.,(localAO*.82+.09)*fillContact,study);
  #endif`
 const pointMask=`
  #if UNROLLED_LOOP_INDEX == 0
  ${lampMaskGLSL}
  #else
- directLight.color*=mix(1.,(.25+.75*localAO)*(1.-bakedWeight*.73),study);
+ directLight.color*=mix(1.,(.25+.75*localAO)*(1.-bakedWeight*.73)*fillContact,study);
  #endif`
 const diffuseLighting=`
+ // Broad return from the sill, strongest on downward-facing surfaces.
+ // Bound each channel by the existing daylight, including in deep shade.
+ if(sillBounce!=0.&&bakedWeight>.5&&roomP.x< -2.){
+  vec3 d=abs(roomP-vec3(-2.33,1.13,-.32))/vec3(.33,.43,1.25);
+  float weight=1.-smoothstep(.42,1.,max(d.x,max(d.y,d.z)));
+  float up=dot(geometryNormal,viewMatrix[1].xyz);
+  bounceDay+=min(.03*bounceDay,vec3(.0044,.0024,.001))*(sillBounce*weight*(1.-.8*up));
+ }
  vec3 nightFill=mix(vec3(.087,.112,.147),vec3(.024,.042,.06),power)*(.42+.58*localAO);
  vec3 relit=power*bounceDay*vec3(1.53,1.453,1.4)+1.53*clothLight+
    vec3(1.,.553,.24)*bulb*bulbBounce*2.17+nightFill;
@@ -196,24 +208,23 @@ const specularLighting=`
  }
 `
 const contacts=`
- float occluding=localAO*(1.56-.56*localAO);
- reflectedLight.indirectDiffuse*=mix(.1,1.,occluding);
+ // Baked paths already include visibility. Ease the darkest contacts by
+ // .2 * (1 - occluding)^2, retaining the original slope on open surfaces.
+ reflectedLight.indirectDiffuse*=.3+occluding*(.5+.2*occluding);
  reflectedLight.indirectSpecular*=mix(.075,1.,occluding);
- reflectedLight.directDiffuse*=mix(.54,1.,occluding);
- reflectedLight.directSpecular*=mix(.39,1.,occluding);
 `
 
 export function loadLightingMaps(){
  // Split the two largest encoded maps from the HTML image queue.
  return Promise.all([raw(dayUrl),raw(shadeUrl,true),raw(filteredUrl),raw(probeUrl,true),detailMap()])
 }
-export function installTransport(room,{power,study,bulb,dapples,sashY},[day,shade,filtered,probe,details]){
+export function installTransport(room,{power,study,bulb,dapples,sashY,sillBounce},[day,shade,filtered,probe,details]){
  const {mapping}=room
  if(baked.signature!==mapping.signature||probe.image.width!==1542||probe.image.height!==3072||[day,shade,filtered].some(t=>t.image.width!==mapping.width||t.image.height!==mapping.height)){
   throw new Error('Lightmap layout mismatch. Rebuild the baked maps before packaging.')
  }
  coffeeSurface(room)
- const uniforms={...tintBinding(room),power,study,bulb,dapples:{value:dapples},daylight:{value:day},shading:{value:shade},filteredLight:{value:filtered},probes:{value:probe},masks:{value:details}}
+ const uniforms={...tintBinding(room),power,study,bulb,sillBounce,dapples:{value:dapples},daylight:{value:day},shading:{value:shade},filteredLight:{value:filtered},probes:{value:probe},masks:{value:details}}
  const seen=new Set()
  let mode='fixed'
  room.shadowMode=next=>{
