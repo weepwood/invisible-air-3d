@@ -44,10 +44,45 @@ for(const [shader,point] of [[haze,'v'],[curtain,'roomP']]){
 }
 const wood=assemble(room.sash.children[0].material)
 assert(!wood.fragmentShader.includes('windowLight(')&&!wood.uniforms.sashY)
+
+// The gallery clones share the room's materials. Check both shadow programs
+// and the standard material properties that survive a glTF export.
+const materials=new Set()
+room.root.clone().traverse(o=>{if(o.isMesh)materials.add(o.material)})
+const surfaces={walnut:'French walnut',damask:'Silk damask',embossed:'Hand tooled spines'}
+function checkFinishes(){
+ const seen=new Set()
+ for(const m of materials){
+  if(!m.isMeshStandardMaterial)continue
+  const sh=assemble(m),type=m.finish
+  if(!surfaces[type]){
+   assert(!sh.fragmentShader.includes('detailWeight'))
+   if(m.map?.name==='Flora')assert.equal(m.bumpMap,null)
+   if(m.map?.name==='Wildflower glaze')assert.equal(m.bumpMap,m.map)
+   continue
+  }
+  seen.add(type)
+  assert.equal(m.map.name,surfaces[type])
+  assert.equal(m.bumpMap,null,type+' colour must not drive relief')
+  assert.equal(m.bumpScale,1)
+  assert(sh.fragmentShader.includes('fwidth(detailUV)'))
+  const roughness=sh.fragmentShader.match(/roughnessFactor=([^;]+);/)[1]
+  assert(roughness.includes('detailWeight'))
+  assert(!/diffuseColor|faceGrain/.test(roughness))
+  assert.equal(sh.uniforms.heatGain,curtain.uniforms.heatGain)
+  assert.equal(sh.fragmentShader.includes('float gilt='),type==='embossed')
+  assert.equal(sh.fragmentShader.includes('vec3 warp='),type==='damask')
+  assert(m.customProgramCacheKey().includes('_'+type+'_'))
+ }
+ assert.deepEqual(seen,new Set(Object.keys(surfaces)))
+}
+checkFinishes()
 room.shadowMode('live')
+checkFinishes()
 const live=assemble(fabric)
 assert.equal(live.uniforms.sashY,height)
 assert(live.fragmentShader.includes(windowLightGLSL))
+console.log('PASS • separate colour and relief • filtered gloss • gallery and thermal uniforms')
 
 // Choose samples once. Scatter points over the actual slice triangles so
 // a row of samples cannot repeatedly land along the same rail edge.

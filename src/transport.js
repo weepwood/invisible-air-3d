@@ -186,6 +186,11 @@ export function installTransport(room,{power,study,bulb,dapples,sashY},[day,shad
   if(seen.has(o.material))return
   const m=o.material;seen.add(m)
   const type=finishType(m),edge=type==='walnut'||type==='binding'
+  // These finishes use the grain mask for gloss. Do not interpret their
+  // printed colour as a height field in the room, gallery or glTF fallback.
+  if((type==='walnut'||type==='damask'||type==='embossed')&&m.bumpMap===m.map){
+   m.bumpMap=null;m.bumpScale=1
+  }
   const glossy=m.metalness>.12||type==='walnut'||m.roughness<.49
   m.customProgramCacheKey=()=>mode+'_'+type+(glossy?'_gloss':'_matt')
   m.onBeforeCompile=sh=>{

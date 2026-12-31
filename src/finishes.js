@@ -49,9 +49,17 @@ export function detailMap(){
  return t
 }
 export function finishType(m){return m.finish||(m.metalness>.35?'alloy':'other')}
+// Fade fine gloss as a pixel spans more of the 512² mask, including at
+// grazing angles. The broad variation and the colour map keep their mipmaps.
+const detailFade=`
+  vec2 footprint=fwidth(detailUV);
+  float detailWeight=1.-smoothstep(1.,8.,512.*max(footprint.x,footprint.y));
+`
 export const layers={
  walnut:`
-  vec3 pores=texture2D(masks,surfUV*vec2(2.26,3.03)).rgb;
+  vec2 detailUV=surfUV*vec2(2.26,3.03);
+  ${detailFade}
+  vec3 pores=texture2D(masks,detailUV).rgb;
   vec3 wear=texture2D(masks,(roomP.xz+roomP.y*vec2(.38,.81))*3.7).rgb;
   vec2 distEdge=max(vec2(0.),sides.zw-abs(sides.xy));
   float dist=min(distEdge.x,distEdge.y);
@@ -63,8 +71,8 @@ export const layers={
   float damage=clamp(rub*(.13+.77*abrasion)+scratch*(.13+.37*abrasion),0.,.95);
   diffuseColor.rgb*=vec3(.95,.925,.97)*(.87+.27*pores.r);
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.51,.272,.104)*(.73+.41*faceGrain),.63*damage);
-  roughnessFactor=clamp(roughnessFactor-.091+(pores.r-.5)*.24+(pores.b-.5)*.104+
-                   damage*.24+(1.-faceGrain)*.064,.225,.71);
+  roughnessFactor=clamp(roughnessFactor-.055+.16*rub*abrasion+
+                   detailWeight*(.14*(pores.r-.5)+.10*scratch),.26,.68);
  `,
  binding:`
   vec3 d=texture2D(masks,surfUV*vec2(.39,1.8)+roomP.xy*3.1).rgb;
@@ -96,17 +104,24 @@ export const layers={
  `,
  damask:`
   vec3 fiber=texture2D(masks,surfUV*vec2(9.,14.)).rgb;
+  vec2 detailUV=surfUV.yx*vec2(.85,2.6);
+  ${detailFade}
+  vec3 warp=texture2D(masks,detailUV).rgb;
   diffuseColor.rgb*=vec3(.736,.852,1.17)*(.88+.226*fiber.b);
-  roughnessFactor=.76+.16*fiber.r;
+  roughnessFactor=.84+.08*(fiber.r-.5)+detailWeight*(.075*warp.g+.04*(warp.r-.5));
  `,
  rug:`
   vec3 pile=texture2D(masks,surfUV*vec2(7.7,3.75)).rgb;
   diffuseColor.rgb*=vec3(.783,.81,.84)*(.77+.31*pile.r+.15*pile.b);
  `,
  embossed:`
-  float gilt=smoothstep(.24,.59,diffuseColor.r);
+  vec2 detailUV=surfUV*vec2(2.,1.);
+  ${detailFade}
+  float gilt=smoothstep(.28,.58,diffuseColor.r)*smoothstep(.08,.18,diffuseColor.r-diffuseColor.g)
+            *smoothstep(.08,.16,diffuseColor.g-diffuseColor.b);
+  float foil=texture2D(masks,detailUV).r;
   metalnessFactor=mix(.03,.43,gilt);
-  roughnessFactor=.564-gilt*.247;
+  roughnessFactor=mix(.564,.398+detailWeight*(.08*(foil-.5)-.06),gilt);
   diffuseColor.rgb*=vec3(1.06,1.02,1.03);
  `,
  leaf:`
