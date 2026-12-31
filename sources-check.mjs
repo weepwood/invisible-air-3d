@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import {World,step} from './src/physics.js'
 import {arc,orientation,rad} from './src/fan.js'
-import {gap,sill} from './src/thermal.js'
+import {exhaust,gap,heatMap,sill,thermalState} from './src/thermal.js'
 const run=(settings={},n=120)=>{
  const w=Object.assign(new World(),settings)
  return advance(w,n)
@@ -76,6 +76,63 @@ assert.equal(human.thermal.person.flux,0)
 assert(human.thermal.seat.temp>22&&human.thermal.seat.temp<seat)
 assert(temp(human,.705,1.38,-.36)<head)
 show('PASS optional occupant and stored seat heat',{head,seat,after:human.thermal.seat.temp})
+// Isolate the window source on the first x plane that survives projection.
+// A already contains the covered fraction, so integrate full cell faces once.
+{
+ const plane=Array.from({length:32*24},(_,i)=>i),h=.125,x=-2.1875
+ const exchange=heatMap(plane,plane.map(()=>x),plane.map(i=>(i%24+.5)*h),
+  plane.map(i=>((i/24|0)+.5)*h-2),()=>0)
+ const w=new World(),lower=13*24+7,upper=lower+1
+ function source(window,outside,curtain,drift=0){
+  Object.assign(w,{window,outside,curtain,thermal:thermalState()})
+  w.A.fill(drift);w.D.fill(22)
+  exchange(w,step)
+  let incoming=0,outgoing=0
+  for(const i of plane){
+   incoming+=Math.max(0,w.A[i])*h*h
+   outgoing-=Math.min(0,w.A[i])*h*h
+  }
+  return [incoming,outgoing]
+ }
+ for(const curtain of [0,1])for(const outside of [-5,14,22,36]){
+  const sign=Math.sign(22-outside),curtainGain=curtain?1:.38
+  const strength=sign ? .18+.49*Math.sqrt(Math.abs(outside-22)/8) : 0
+  let closed
+  for(const window of [0,5,10,15,25,100]){
+   const [inside,out]=source(window,outside,curtain)
+   const area=1.022*gap(w)
+   const target=area*strength*(.35+.65*Math.sqrt(window/100))*.32*((-x-2.06)/.21)*curtainGain**2
+   assert(Math.abs(inside-target)<1e-8&&Math.abs(out-target)<1e-8&&Math.abs(inside-out)<1e-8,
+    'Window flux '+[window,outside,curtain,inside,out,target])
+   if(!window)closed=w.D.slice(lower,upper+1)
+   if(!sign||!window||window>10)continue
+   assert(w.A[lower]*sign>0&&w.A[upper]*sign<0)
+   assert((closed[0]-w.D[lower])*sign>0)
+   assert.equal(w.D[upper],closed[1])
+   const air=Object.assign(new World(),{window,outside,curtain})
+   air.u.fill(0);air.v.fill(0);air.w.fill(0);air.t.fill(22)
+   air.solve()
+   const i=13*960+7*40+2
+   assert(air.u[i]*sign>0&&air.u[i+40]*sign<0)
+   const mid=sill+gap(w)/2
+   air.rand=()=>0
+   const exits=(y,z=-.32)=>exhaust(air,{x:-2.3,y,z,vx:-1})
+   assert(exits(mid+sign*gap(w)/4))
+   for(const y of [sill,mid,sill+gap(w),mid-sign*gap(w)/4,1.0625])assert(!exits(y))
+   assert(!exits(mid+sign*gap(w)/4,.703))
+  }
+ }
+ let last=0
+ for(let p=1;p<=100;p++){
+  const [inside,out]=source(p,14,1)
+  assert(inside>last&&inside-last<.0015&&Math.abs(inside-out)<1e-8)
+  last=inside
+ }
+ source(10,14,1,.1)
+ const coverage=gap(w)/(2*h)*((-x-2.06)/.21)
+ assert(Math.abs(w.A[lower]+w.A[upper]-.2*(1-coverage))<1e-7)
+ show('PASS balanced half areas, small openings, reversal and exact exhaust bounds',{full:last})
+}
 const outside=[]
 for(const air of [14,36]){
  for(const opening of [25,100]){

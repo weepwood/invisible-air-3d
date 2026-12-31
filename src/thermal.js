@@ -7,7 +7,7 @@ const sq=x=>x*x
 export const sill=.88,travel=.803
 export const gap=w=>travel*w.window*.01
 export const flowFactor=w=>w.curtain?1:.38
-const room=22
+const room=22,halfWidth=1.022,cellSize=.125
 const strip=(n,p)=>clamp(Math.abs(n/p-Math.round(n/p))*9)
 function solar(beam,x,y,z){
  const u=z+.32-(x+2.5)*.12,h=y+.675*(x+2.5)
@@ -26,7 +26,7 @@ export function thermalState(){
 }
 export function heatMap(fluid,cx,cy,cz,beam){
  const bodies=Object.fromEntries(Object.keys(config).map(k=>[k,{points:[],sum:0}]))
- const windowCells=[]
+ const columns=[]
  function add(k,i,f=1){
   if(f<.023)return
   const data=bodies[k];data.points.push({i,f});data.sum+=f
@@ -35,7 +35,13 @@ export function heatMap(fluid,cx,cy,cz,beam){
   const x=cx[i],y=cy[i],z=cz[i],dz=Math.abs(z+.32)
   if(x< -2.08&&y>.81&&y<2.62&&dz<1.047){
    const f=clamp((-x-2.06)/.21)
-   windowCells.push({i,f})
+   // Clip the edge columns to the same clear width used for exhaust.
+   const width=clamp(.5+(halfWidth-dz)/cellSize)
+   if(width&&y+cellSize/2>sill&&y-cellSize/2<sill+travel){
+    let column=columns.find(c=>c.x===x&&c.z===z)
+    if(!column)columns.push(column={x,z,f:f*width,cells:[]})
+    column.cells.push({i,row:Math.floor(y/cellSize),flow:0})
+   }
    add('glass',i,f)
    add('cloth',i,f*(dz>.84?1:.55))
   }
@@ -119,32 +125,46 @@ export function heatMap(fluid,cx,cy,cz,beam){
   couple('person',w.seated?11:0)
   couple('seat',w.seated?6.3:0)
   if(!opening)return
-  // Split the *uncovered* rectangle into opposing streams. A partial
-  // grid cell only contributes its overlapping area. Closed fabric slows
-  // both streams. The top sash remains glazing for all settings.
   const temperatureGap=w.outside-w.indoorAtWindow
   const warm=temperatureGap>0,curtain=flowFactor(w)
-  const strength=.18+.49*Math.sqrt(Math.abs(temperatureGap)/8)
-  const mid=sill+opening*.5
-  for(const {i,f} of windowCells){
-   const lo=cy[i]-.0625,hi=cy[i]+.0625
-   const low=Math.max(0,Math.min(hi,mid)-Math.max(lo,sill))*8
-   const high=Math.max(0,Math.min(hi,sill+opening)-Math.max(lo,mid))*8
-   if(low+high<1e-5)continue
-   const incoming=warm?high:low
-   const direction=(warm?-1:1)*(low-high)/(low+high)
-   const speed=direction*strength*(.35+.65*Math.sqrt(w.window*.01))*curtain
+  // Fade the base breeze within one degree so reversal passes through zero.
+  const delta=Math.abs(temperatureGap)
+  const strength=.18*Math.min(1,delta)+.49*Math.sqrt(delta/8)
+  const speed=(warm?-1:1)*strength*(.35+.65*Math.sqrt(w.window*.01))*curtain
+  // Heights in cells. Move only the cancelling part of the middle row
+  // to opposite neighbours, keeping the lower stream above the sill.
+  const base=sill/cellSize,half=opening/(2*cellSize),mid=base+half,split=Math.floor(mid)
+  const shared=Math.min(half,mid-split,split+1-mid)
+  const lower=Math.max(Math.floor(base),split-1)
+  for(const {cells,f} of columns){
    const a=f*curtain
-   D[i]+=(w.outside-D[i])*.16*incoming*a
-   A[i]+=(speed-A[i])*.32*(low+high)*a
+   let flux=0,area=0
+   for(const cell of cells){
+    const {i,row}=cell
+    const low=clamp(mid-row)-clamp(base-row)
+    const high=clamp(mid+half-row)-clamp(mid-row)
+    // Only momentum uses adjacent cells. Heat enters through the actual gap.
+    D[i]+=(w.outside-D[i])*.16*(warm?high:low)*a
+    cell.flow=low-high+(row===lower?shared:row===split+1?-shared:0)
+    const weight=Math.abs(cell.flow)
+    flux+=A[i]*weight
+    area+=weight
+   }
+   // Relax opposing speeds as before, but remove common flow at the
+   // covered fraction. Both corrections vanish with the opening.
+   const mean=area?flux/area:0
+   for(const {i,flow} of cells){
+    const coverage=Math.min(1,Math.abs(flow)*a)
+    A[i]+=.32*speed*flow*a-coverage*(.32*(A[i]-mean)+mean)
+   }
   }
  }
 }
 
 export function exhaust(w,q){
- if(!w.window||q.x>=-2.145||Math.abs(q.z+.32)>=1.022)return false
- const ratio=(q.y-sill)/gap(w)
- if(ratio<=0||ratio>=1)return false
- const outward=w.outside>w.indoorAtWindow?ratio<.5:ratio>.5
+ if(!w.window||q.x>=-2.145||Math.abs(q.z+.32)>=halfWidth)return false
+ const opening=gap(w),mid=sill+opening*.5
+ if(q.y<=sill||q.y>=sill+opening)return false
+ const outward=w.outside>w.indoorAtWindow?q.y<mid:q.y>mid
  return outward&&q.vx<0&&w.rand()<clamp(-q.vx*.42,.005,.28)*flowFactor(w)
 }
