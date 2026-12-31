@@ -1,5 +1,6 @@
 import {markPart,tintBinding,tintFragment,temperatureShader} from './thermal-view.js'
 import {penumbra} from './penumbra.js'
+import {windowOptics} from './glazing.js'
 import {windowLightGLSL} from './sash.js'
 import {lampPosition,lampMaskGLSL} from './lamp.js'
 import * as T from 'three'
@@ -223,5 +224,6 @@ export function installTransport(room,{power,study,bulb,dapples,sashY},[day,shad
      #include <opaque_fragment>`)
   }
  })
+ windowOptics(room,uniforms,sampling)
  room.transport={day,shade,filtered,probe}
 }

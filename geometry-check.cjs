@@ -2,8 +2,8 @@
 // every rendered attribute, including UV seams, light maps and thermal IDs.
 const pw=require(process.env.PW_PATH||'playwright-core'),path=require('node:path')
 const {pathToFileURL}=require('node:url'),assert=require('node:assert/strict')
-const [engine='chromium',before,after='dist/Invisible-Air-3D.html']=process.argv.slice(2)
-if(!before)throw Error('node geometry-check.cjs chromium before.html [after.html]')
+const [engine='chromium',before,after='dist/Invisible-Air-3D.html',change]=process.argv.slice(2)
+if(!before)throw Error('node geometry-check.cjs chromium before.html [after.html] [--glazing]')
 ;(async()=>{
  const b=await pw[engine].launch(require('./launch-options.cjs')(engine))
  try{
@@ -12,7 +12,7 @@ if(!before)throw Error('node geometry-check.cjs chromium before.html [after.html
    const p=await b.newPage({viewport:{width:1024,height:768},reducedMotion:'reduce'})
    await p.goto(pathToFileURL(path.resolve(file)).href+'#view-1')
    await p.waitForFunction(()=>window.ready,null,{timeout:90000})
-   const {meshes,stats}=await p.evaluate(async()=>{
+   let {meshes,stats}=await p.evaluate(async()=>{
     const data=[],stats={triangles:0,vertices:0,bytes:0,attributes:0,meshes:0}
     const unique=new Set()
     air.room.root.traverse(o=>{if(o.isMesh)data.push(o)})
@@ -40,9 +40,17 @@ if(!before)throw Error('node geometry-check.cjs chromium before.html [after.html
    console.log(file,stats)
    if(!reference)reference=meshes
    else{
+    // Only for the 08 → 09 comparison. Keep the default comparison strict.
+    if(change==='--glazing'){
+     const glass=meshes.filter(([name])=>name==='Window glass')
+     assert.equal(glass.length,2)
+     assert.equal(glass[0][1],6)
+     assert.deepEqual(glass[0],glass[1])
+     meshes=meshes.filter(([name])=>name!=='Window glass')
+    }
     assert.equal(meshes.length,reference.length)
     for(let i=0;i<meshes.length;i++)assert.deepEqual(meshes[i],reference[i])
-    console.log('All expanded attributes in triangle order are byte-identical.')
+    console.log('All original expanded attributes in triangle order are byte-identical.')
    }
    await p.close()
   }

@@ -32,7 +32,8 @@ const adjust=light(scene,renderer,room,[map,map,map,probes,{}])
 const shafts=scene.children.flatMap(o=>o.children).find(o=>o.material?.uniforms?.stepZ)
 const haze=shafts.material
 function assemble(material){
- const shader={uniforms:{},vertexShader:T.ShaderChunk.meshphysical_vert,fragmentShader:T.ShaderChunk.meshphysical_frag}
+ const type=material.isMeshBasicMaterial?'meshbasic':'meshphysical'
+ const shader={uniforms:{},vertexShader:T.ShaderChunk[type+'_vert'],fragmentShader:T.ShaderChunk[type+'_frag']}
  material.onBeforeCompile(shader)
  return shader
 }
@@ -117,6 +118,34 @@ assert.deepEqual([dust.length,volume.length,folds.length],[681,3052,3706])
 
 // Cast against both real meshes, including their rounded edges and handles.
 const sashes=[room.sash,room.root.getObjectByName('Upper Sash')]
+const panes=sashes.map(frame=>frame.getObjectByName('Window glass'))
+assert(panes.every((p,i)=>p?.parent===sashes[i]&&!p.castShadow),'Missing glass on a sash')
+const glass=panes[0].material
+assert.equal(panes[1].material,glass)
+assert(glass.transparent&&glass.depthTest&&!glass.depthWrite&&glass.forceSinglePass&&glass.side===T.DoubleSide)
+assert(panes[1].renderOrder<panes[0].renderOrder&&panes[0].renderOrder<0)
+const reflection=assemble(glass)
+for(const key of ['probes','power','bulb','study'])assert.equal(reflection.uniforms[key],curtain.uniforms[key])
+assert(reflection.fragmentShader.includes('if(study>.5)outgoingLight=roomReflection(paneP,reflect(-V,paneN)'))
+assert(reflection.fragmentShader.includes('diffuseColor.a=min(.18,opacity+(1.-opacity)*pow(grazing,5.))'))
+assert.equal(glass.opacity,.04)
+const grove=assemble(room.leafView).vertexShader
+assert(grove.includes('if(!isOrthographic)')&&grove.includes('shift/sqrt(1.+limit*limit)'))
+
+// Test the sheet triangles directly. Ordinary picking should still reach
+// the branches or backdrop under Window, including through an open gap.
+const sight=new T.Raycaster(new T.Vector3(0,0,-.57),new T.Vector3(-1,0,0))
+const coverage={0:[1,1,1,1],50:[0,1,2,1],100:[0,0,2,2]}
+function checkPanes(opening){
+ for(const [i,y] of [1.1,1.5,1.9,2.35].entries()){
+  sight.ray.origin.y=y
+  const hits=[]
+  for(const p of panes)T.Mesh.prototype.raycast.call(p,sight,hits)
+  assert.equal(hits.length,coverage[opening][i],opening+'% glass at y='+y)
+  const picked=sight.intersectObject(room.parts.Window,true)[0]
+  assert(picked.object.name.startsWith('Foliage'))
+ }
+}
 const ray=new T.Raycaster(new T.Vector3(),new T.Vector3(-1,.675,-.12).normalize())
 function mismatches(samples){
  let errors=0
@@ -135,6 +164,7 @@ for(const [opening,maxDust,maxVolume,maxFolds] of [
 ]){
  room.sash.position.y=1.32+travel*opening/100
  room.root.updateMatrixWorld(true)
+ if(coverage[opening])checkPanes(opening)
  adjust(1)
  assert.equal(height.value,room.sash.position.y)
  assert.equal(fabric.version,version)
@@ -148,6 +178,8 @@ assert(!shafts.visible&&haze.uniforms.power.value===0)
 adjust(1,false)
 assert.equal(renderer.toneMappingExposure,1.05)
 assert(!shafts.parent.visible&&curtain.uniforms.study.value===0)
+assert.equal(reflection.uniforms.study.value,0)
+console.log('PASS • sliding glass, overlap, clear opening, picking, garden and gallery')
 room.sash.position.y=1.32
 adjust(1)
 assert.equal(renderer.toneMappingExposure,1.078)
