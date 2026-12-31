@@ -87,6 +87,41 @@ assert.equal(live.uniforms.sashY,height)
 assert(live.fragmentShader.includes(windowLightGLSL))
 console.log('PASS • separate colour and relief • filtered gloss • gallery and thermal uniforms')
 
+// Check the visible liquid against the actual lathed interior, including
+// the middle of each wall facet. Coordinates below are local to Coffee.
+const cup=room.parts.Coffee,drink=cup.getObjectByName('Coffee · 35180c')
+const porcelain=cup.getObjectByName('Coffee · e5cdad')
+const {position,normal,atlasUv,thermalZone}=drink.geometry.attributes
+assert.equal(drink.material.roughness,.22,'Coffee surface gloss')
+assert(!drink.material.transparent&&drink.material.metalness===0)
+assert(atlasUv.array.every(x=>x===-1)&&thermalZone.array.every(x=>x===4))
+assert(assemble(drink.material).fragmentShader.includes('radiance=roomReflection('))
+assert.equal(cup.clone().getObjectByName(drink.name).geometry,drink.geometry)
+const probe=new T.Raycaster()
+let rim=0
+for(let i=0;i<position.count;i++){
+ const y=position.getY(i)
+ if(Math.abs(y-.1415)>1e-7||normal.getY(i)<0)continue
+ assert(Math.abs(normal.getY(i)-Math.SQRT1_2)<1e-6)
+ rim++
+}
+assert.equal(rim,36)
+for(let i=0;i<360;i++){
+ const a=i*Math.PI/180
+ probe.ray.direction.set(Math.sin(a),0,Math.cos(a))
+ probe.ray.origin.copy(cup.position).y+=.1415
+ const wall=probe.intersectObject(porcelain)[0].distance
+ const point=probe.ray.at(wall-.000025,new T.Vector3())
+ probe.ray.origin.copy(point)
+ probe.ray.origin.y+=.01
+ probe.ray.direction.set(0,-1,0)
+ const edge=probe.intersectObject(drink)[0]
+ assert(edge&&Math.abs(edge.distance-.01)<.00001,'Meniscus misses cup at '+i+'°')
+}
+probe.ray.origin.copy(cup.position).y+=.2
+assert(Math.abs(probe.intersectObject(drink)[0].point.y-.965)<1e-7)
+console.log('PASS • coffee meniscus, inner wall, mist origin, live reflection and gallery')
+
 // Choose samples once. Scatter points over the actual slice triangles so
 // a row of samples cannot repeatedly land along the same rail edge.
 const dust=new World().dust.filter(p=>p.state==='air'&&beam(p.x,p.y,p.z)>.5)

@@ -3,7 +3,7 @@
 const pw=require(process.env.PW_PATH||'playwright-core'),path=require('node:path')
 const {pathToFileURL}=require('node:url'),assert=require('node:assert/strict')
 const [engine='chromium',before,after='dist/Invisible-Air-3D.html',change]=process.argv.slice(2)
-if(!before)throw Error('node geometry-check.cjs chromium before.html [after.html] [--glazing]')
+if(!before)throw Error('node geometry-check.cjs chromium before.html [after.html] [--glazing|--coffee]')
 ;(async()=>{
  const b=await pw[engine].launch(require('./launch-options.cjs')(engine))
  try{
@@ -49,8 +49,19 @@ if(!before)throw Error('node geometry-check.cjs chromium before.html [after.html
      meshes=meshes.filter(([name])=>name!=='Window glass')
     }
     assert.equal(meshes.length,reference.length)
-    for(let i=0;i<meshes.length;i++)assert.deepEqual(meshes[i],reference[i])
-    console.log('All original expanded attributes in triangle order are byte-identical.')
+    let drinks=0
+    for(let i=0;i<meshes.length;i++){
+     const [name,n,checks]=meshes[i]
+     if(change==='--coffee'&&name==='Coffee · 35180c'){
+      assert.equal(reference[i][0],name)
+      assert.equal(reference[i][1],96*3)
+      assert.equal(n,432*3)
+      assert.deepEqual(Object.keys(checks).sort(),Object.keys(reference[i][2]).sort())
+      drinks++
+     }else assert.deepEqual(meshes[i],reference[i])
+    }
+    if(change==='--coffee')assert.equal(drinks,1)
+    console.log('All unchanged meshes have byte-identical expanded attributes in triangle order.')
    }
    await p.close()
   }

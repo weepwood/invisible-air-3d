@@ -1,6 +1,7 @@
 import {markPart,tintBinding,tintFragment,temperatureShader} from './thermal-view.js'
 import {penumbra} from './penumbra.js'
 import {windowOptics} from './glazing.js'
+import {coffeeSurface} from './coffee.js'
 import {windowLightGLSL} from './sash.js'
 import {lampPosition,lampMaskGLSL} from './lamp.js'
 import * as T from 'three'
@@ -172,6 +173,7 @@ export function installTransport(room,{power,study,bulb,dapples,sashY},[day,shad
  if(baked.signature!==mapping.signature||probe.image.width!==1542||probe.image.height!==3072||[day,shade,filtered].some(t=>t.image.width!==mapping.width||t.image.height!==mapping.height)){
   throw new Error('Lightmap layout mismatch. Rebuild the baked maps before packaging.')
  }
+ coffeeSurface(room)
  const uniforms={...tintBinding(room),power,study,bulb,dapples:{value:dapples},daylight:{value:day},shading:{value:shade},filteredLight:{value:filtered},probes:{value:probe},masks:{value:details}}
  const seen=new Set()
  let mode='fixed'
