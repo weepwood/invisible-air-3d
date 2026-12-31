@@ -59,44 +59,83 @@ uniform float bulb;
 // The roughness levels are prefiltered in linear radiance, then stored with a
 // cube root transfer. Reconstruct linear values before doing the final blend.
 const sampling=`
-vec3 captureLevel(vec2 uv,float level){
- // 512 source columns, plus two wrap guards in each 514-column tile.
- vec2 tc=vec2((uv.x*512.+1.)/1542.,(level+uv.y)/12.);
+vec3 probeTexel(vec2 uv,float level,float tile){
+ float x=uv.x*512.;
+ float y=(level+uv.y)/12.;
+ // WebP can change the wrap guards independently. Across the seam,
+ // interpolate the two real edge columns before decoding radiance.
+ if(x<.5||x>511.5){
+  vec3 last=texture2D(probes,vec2(tile+512.5/1542.,y)).rgb;
+  vec3 first=texture2D(probes,vec2(tile+1.5/1542.,y)).rgb;
+  return mix(last,first,x<.5?x+.5:x-511.5);
+ }
+ return texture2D(probes,vec2(tile+(x+1.)/1542.,y)).rgb;
+}
+vec3 captureLevel(vec2 uv,vec2 dayUV,float lampGain,float level){
  vec3 light=vec3(0.);
  if(power>.0001){
-  vec3 p=texture2D(probes,tc).rgb;
+  vec3 p=probeTexel(dayUV,level,0.);
   light+=p*p*p*(24.*power*1.025);
  }
  if(power<.9999){
-  vec3 d=texture2D(probes,tc+vec2(1./3.,0.)).rgb;
+  vec3 d=probeTexel(uv,level,1./3.);
   light+=d*d*d*(2.*(1.-power)*1.32);
  }
  if(bulb>.0001){
-  vec3 b=texture2D(probes,tc+vec2(2./3.,0.)).rgb;
-  light+=b*b*b*(12.*bulb*.83);
+  vec3 b=probeTexel(uv,level,2./3.);
+  light+=b*b*b*(12.*bulb*.83*lampGain);
  }
  return light;
 }
-vec3 localSpec(vec3 hit,float alpha,float choice){
+vec2 probeUV(vec3 ray){
+ vec3 v=normalize(ray);
+ return vec2(atan(v.z,v.x)*.159154943+.5,clamp(asin(clamp(v.y,-1.,1.))*.318309886+.5,.002,.998));
+}
+vec3 localSpec(vec3 hit,vec3 dayShift,float lampGain,float alpha,float choice){
  vec3 probe=mix(vec3(-.84,1.15,.32),vec3(.28,1.29,-.88),choice);
- vec3 v=normalize(hit-probe);
- vec2 uv=vec2(atan(v.z,v.x)*.159154943+.5,clamp(asin(clamp(v.y,-1.,1.))*.318309886+.5,.002,.998));
+ vec2 uv=probeUV(hit-probe);
+ vec2 dayUV=dayShift.x<0.?probeUV(hit+dayShift-probe):uv;
  float l=clamp(alpha/.165,.03,4.999)+choice*6.;
- return mix(captureLevel(uv,floor(l)),captureLevel(uv,floor(l)+1.),fract(l));
+ return mix(captureLevel(uv,dayUV,lampGain,floor(l)),captureLevel(uv,dayUV,lampGain,floor(l)+1.),fract(l));
 }
 vec3 roomReflection(vec3 pos,vec3 R, float alpha){
  vec3 p=clamp(pos,vec3(-2.48,.01,-1.98),vec3(2.48,2.98,1.98));
- vec3 wall=mix(vec3(-2.5,0.,-2.),vec3(2.5,3.,2.),step(vec3(0.),R));
- vec3 d=abs(wall-p)/max(abs(R),vec3(.0001));
- vec3 hit=p+R*min(min(d.x,d.y),d.z);
- float choice=smoothstep(-1.09,-.084,pos.x);
- vec3 captured=vec3(0.);
- if(choice<1.)captured+=(1.-choice)*localSpec(hit,alpha,0.);
- if(choice>0.)captured+=choice*localSpec(hit,alpha,1.);
- // The tiny bulb uses an analytical lobe to sharpen the local reflection.
  vec3 nearLamp=vec3(${lampPosition})-pos;
- float spec=pow(max(0.,dot(R,normalize(nearLamp))),mix(116.,6.,alpha))/
-            (.16+dot(nearLamp,nearLamp));
+ float lampDistance2=dot(nearLamp,nearLamp);
+ // desk() in model.js. Fade radiance at the rim and for grazing or
+ // self hits, without sliding the lookup through unrelated objects.
+ float desk=0.;
+ vec3 top=p;
+ if(p.y>.825&&R.y<0.){
+  top=p+R*((p.y-.825)/max(-R.y,.0001));
+  float edge=min(1.03-abs(top.x-.31),.42-abs(top.z+1.31));
+  desk=smoothstep(0.,.055,edge)*smoothstep(0.,.03,p.y-.825)*smoothstep(0.,.065,-R.y);
+ }
+ vec3 captured=vec3(0.);
+ if(desk<1.){
+  vec3 wall=mix(vec3(-2.5,0.,-2.),vec3(2.5,3.,2.),step(vec3(0.),R));
+  vec3 d=abs(wall-p)/max(abs(R),vec3(.0001));
+  vec3 hit=p+R*min(min(d.x,d.y),d.z);
+  // Only the lower daylight lattice is baked on the virtual window
+  // at x=-2.602. The upper sash is geometry (bake/probes.hpp).
+  vec3 shift=vec3(0.);
+  if(power>.0001&&R.x<0.&&hit.x< -2.49){
+   float pane=smoothstep(.85,.93,hit.y)*(1.-smoothstep(1.63,1.74,hit.y))
+             *(1.-smoothstep(1.,1.08,abs(hit.z+.32)));
+   shift=R*(.102*pane*smoothstep(.05,.25,-R.x)/max(.05,-R.x));
+  }
+  float choice=smoothstep(-1.09,-.084,pos.x);
+  if(choice<1.)captured+=(1.-choice)*localSpec(hit,shift,1.,alpha,0.);
+  if(choice>0.)captured+=choice*localSpec(hit,shift,1.,alpha,1.);
+ }
+ if(desk>0.){
+  // The nearby desk probe resolves the lamp pool. Reduce just that
+  // layer at a distance so it doesn't rival the analytical bulb.
+  float gain=1./(1.+3.*lampDistance2);
+  captured=mix(captured,localSpec(top,vec3(0.),gain,alpha,1.),desk);
+ }
+ // The tiny bulb uses an analytical lobe to sharpen the local reflection.
+ float spec=pow(max(0.,dot(R,normalize(nearLamp))),mix(116.,6.,alpha))/(.16+lampDistance2);
  vec3 night=vec3(.014,.027,.041)*(.74+.25*R.y);
  return captured+night+bulb*vec3(1.,.56,.2)*.55*spec;
 }

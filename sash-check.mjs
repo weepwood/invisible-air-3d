@@ -169,6 +169,37 @@ for(const key of ['probes','power','bulb','study'])assert.equal(reflection.unifo
 assert(reflection.fragmentShader.includes('if(study>.5)outgoingLight=roomReflection(paneP,reflect(-V,paneN)'))
 assert(reflection.fragmentShader.includes('diffuseColor.a=min(.18,opacity+(1.-opacity)*pow(grazing,5.))'))
 assert.equal(glass.opacity,.04)
+// Both panes and the glossy materials use one projection in both programs.
+// Check the desktop proxy against the mesh, independently of its baked UVs.
+const kernel=reflection.fragmentShader.match(/vec3 probeTexel\([\s\S]*?vec3 roomReflection\([\s\S]*?\n\}/)?.[0]
+assert(kernel,'Missing seam-safe room probes')
+for(const mode of ['fixed','live']){
+ room.shadowMode(mode)
+ for(const material of [drink.material,room.parts.Fan.getObjectByName('Brass guard · 785139').material]){
+  const shader=assemble(material)
+  assert(shader.fragmentShader.includes(kernel))
+  assert(shader.fragmentShader.includes('if(study>.5)'))
+  for(const key of ['probes','power','bulb','study'])assert.equal(shader.uniforms[key],reflection.uniforms[key])
+ }
+}
+const deskBounds=new T.Box3().setFromObject(room.parts.Desk.getObjectByName('Desk · fff5e7'))
+const [hx,cx,hz,back]=kernel.match(/edge=min\(([.\d]+)-abs\(top.x-([.\d]+)\),([.\d]+)-abs\(top.z\+([.\d]+)\)\)/).slice(1).map(Number)
+const topY=Number(kernel.match(/top=p\+R\*\(\(p.y-([.\d]+)\)/)[1])
+for(const [side,corner] of [[-1,deskBounds.min],[1,deskBounds.max]]){
+ assert(Math.abs(cx+side*hx-corner.x)<1e-6&&Math.abs(-back+side*hz-corner.z)<1e-6)
+}
+assert(Math.abs(topY-deskBounds.max.y)<1e-6)
+assert(kernel.includes('smoothstep(0.,.055,edge)')&&kernel.includes('localSpec(top,vec3(0.),gain,alpha,1.)'))
+assert(kernel.includes('smoothstep(-1.09,-.084,pos.x)')&&kernel.includes('.102*pane'))
+assert(kernel.includes('probeTexel(dayUV,level,0.)')&&kernel.includes('probeTexel(uv,level,1./3.)'))
+assert(kernel.includes('tile+512.5/1542.')&&kernel.includes('tile+1.5/1542.'))
+assert(kernel.includes('mix(last,first,x<.5?x+.5:x-511.5)'))
+for(const sun of [0,.5,1])for(const lit of [false,true]){
+ adjust(sun,true,lit)
+ assert.equal(reflection.uniforms.power.value,sun)
+ assert.equal(reflection.uniforms.bulb.value,+lit)
+}
+console.log('PASS • shared reflection probes, desk bounds, window daylight and longitude wrap')
 const grove=assemble(room.leafView).vertexShader
 assert(grove.includes('if(!isOrthographic)')&&grove.includes('shift/sqrt(1.+limit*limit)'))
 
