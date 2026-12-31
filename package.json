@@ -6,7 +6,7 @@
     "build": "node build.mjs",
     "pages": "node build.mjs --pages",
     "baseline": "node baseline-check.mjs",
-    "test": "node compat-check.mjs && node check.mjs && node particles-check.mjs && node sources-check.mjs && node surface-check.mjs && node grid-check.mjs"
+    "test": "node compat-check.mjs && node check.mjs && node particles-check.mjs && node dust-check.mjs && node sources-check.mjs && node surface-check.mjs && node grid-check.mjs"
   },
   "dependencies": {
     "esbuild": "^0.25.10",

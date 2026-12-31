@@ -404,7 +404,7 @@ export function interface3D(state,api){
   const w=state.w
   if(key==='follow'&&state.tracked){
    const d=state.tracked
-   const status={air:'悬浮',floor:'落地',desk:'落桌',out:'已排出'}[d.state]
+   const status={air:'悬浮',floor:'落地',desk:'落桌',shelf:'落在书柜顶',out:'已排出'}[d.state]
    set('particleId','样本 #'+d.id+'　·　'+status)
    $('targetParticle').disabled=d.state==='out'
    readout('trackData',[

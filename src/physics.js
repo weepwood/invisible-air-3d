@@ -15,11 +15,13 @@ const clamp=(a,l,h)=>a<l?l:a>h?h:a,solid=new Uint8Array(N),cx=field(),cy=field()
 const ambient={east:new Float64Array(Y*Z),north:new Float64Array(X)}
 const domain=[],blowers=[]
 const sum=field()
-export const bounds=(x,y,z)=>x>-.72&&x<1.34&&Math.abs(z+1.31)<.42&&(y>.59&&y<.825||y>.39&&y<.65&&Math.abs(x-.31)>.49||y<.46&&Math.abs(Math.abs(x-.31)-.86)<.054&&Math.abs(Math.abs(z+1.31)-.3)<.05)
+const overDesk=(x,z)=>x>-.72&&x<1.34&&Math.abs(z+1.31)<.42
+const overShelf=(x,z)=>x>1.44&&z< -1.36
+export const bounds=(x,y,z)=>overDesk(x,z)&&(y>.59&&y<.825||y>.39&&y<.65&&Math.abs(x-.31)>.49||y<.46&&Math.abs(Math.abs(x-.31)-.86)<.054&&Math.abs(Math.abs(z+1.31)-.3)<.05)
 for(let i=0;i<N;i++){
  const a=i%X,b=(i/X|0)%Y,c=i/S|0
  const x=cx[i]=(a+.5)*H-2.5,y=cy[i]=(b+.5)*H,z=cz[i]=(c+.5)*H-2
- solid[i]=+(a===0||a===X-1||!b||b===Y-1||!c||c===Z-1||bounds(x,y,z)||x>1.44&&z< -1.36&&y<2.61)
+ solid[i]=+(a===0||a===X-1||!b||b===Y-1||!c||c===Z-1||bounds(x,y,z)||overShelf(x,z)&&y<2.61)
  if(solid[i])continue
  domain.push(i)
  if((x+1.12)**2+(z+.04)**2+(y-1.069)**2<1.15)blowers.push(i)
@@ -50,6 +52,10 @@ export function beam(x,y,z){
  return clamp((.87-Math.abs(a))*6,0,1)*clamp((.99-Math.abs(b))*6,0,1)
 }
 const available=p=>p.state==='reserve'||(p.state==='floor'&&Math.abs(p.x-.08)<1.58&&Math.abs(p.z-.96)<.75)
+// Stretch the response to visible timescales at 24 Hz. Interpolate in d²
+// across 2–26 µm without jumps at the measurement bands.
+const inertia=d=>(d*d-4)/672
+const responseTime=k=>.06+.09*k
 const drag=resistance(fluid,cx,cy,cz,H)
 const exchange=heatMap(fluid,cx,cy,cz,beam)
 export class World{
@@ -71,11 +77,14 @@ export class World{
   this.dust=[]
   for(let i=0;i<capacity;i++){
    let x,y,z
-   do{x=this.rand()*4.86-2.43;y=this.rand()*2.86+.08;z=this.rand()*3.86-1.93}while(bounds(x,y,z)||x>1.44&&z< -1.36)
+   do{x=this.rand()*4.86-2.43;y=this.rand()*2.86+.08;z=this.rand()*3.86-1.93}while(bounds(x,y,z)||overShelf(x,z))
    // Shift out by one fin depth without changing IDs or the random stream.
    if(blocked(x,y,z))x+=.16
-   let diameter=2+this.rand()**2*24
-   this.dust.push({x,y,z,id:i+1,vx:0,vy:0,vz:0,diameter,fall:.0000301*diameter*diameter,size:.42+this.rand()**2*1.6,state:i<suspended?'air':'reserve',distance:0})
+   const diameter=2+this.rand()**2*24,tau=responseTime(inertia(diameter))
+   const response=1-Math.exp(-step/tau),travel=step-tau*response
+   const size=(.42+this.rand()**2*1.6)*(1+.0075*(diameter-10))
+   this.dust.push({x,y,z,id:i+1,vx:0,vy:0,vz:0,diameter,fall:.0000301*diameter*diameter,
+    response,travel,size,state:i<suspended?'air':'reserve',distance:0})
   }
   this.measure()
   this.meters=measurements();this.meters.capture(this)
@@ -106,7 +115,14 @@ export class World{
   let n=0
   for(const p of this.dust){
    if(!available(p))continue
-   p.state='air';p.x=this.rand()*2.92-1.4;p.y=.036;p.z=this.rand()*1.35+.28;p.vy=.78+this.rand()*1.8;p.vx=this.rand()-.5;p.vz=this.rand()-.5
+   // Keep the five draws per lift, but only distribute new reserve grains.
+   const x=this.rand()*2.92-1.4,z=this.rand()*1.35+.28
+   if(p.state==='reserve'){p.x=x;p.z=z}
+   // In still air the impulse contributes v0*tau to travel. Give heavy
+   // grains a shorter throw even though they retain momentum longer.
+   const k=inertia(p.diameter),kick=(.09-.045*k)/responseTime(k)
+   p.state='air';p.y=.036;p.vy=(.78+this.rand()*1.8)*kick
+   p.vx=(this.rand()-.5)*kick;p.vz=(this.rand()-.5)*kick
    this.liftedIds.push(p.id)
    if(++n===250)break
   }
@@ -158,18 +174,28 @@ export class World{
   this.tick++;this.time=this.tick*step
   rotate(this,step)
   this.solve()
-  const {u,v,w,time}=this
+  const {u,v,w}=this
   for(const q of this.dust)if(q.state==='air'){
-   let x=q.x,y=q.y,z=q.z
+   const x=q.x,y=q.y,z=q.z
    const a=(x+2.5)*8-.5,b=clamp(y*8-.5,0,22.99),c=(z+2)*8-.5,i=(a|0)+X*(b|0)+S*(c|0)
-   const f=a-(a|0),g=b-(b|0),h=c-(c|0),r=.31-.005*q.diameter
-   q.vx+=(interp(u,i,f,g,h)+.014*Math.sin(q.id+time*1.27)-q.vx)*r
-   q.vy+=(interp(v,i,f,g,h)+.008*Math.cos(q.id+time)-q.fall-q.vy)*r
-   q.vz+=(interp(w,i,f,g,h)+.01*Math.sin(time*.73+q.id)-q.vz)*r
-   let nx=clamp(x+step*q.vx,-2.42,2.42),ny=clamp(y+step*q.vy,.024,2.92),nz=clamp(z+step*q.vz,-1.92,1.92)
-   if(bounds(nx,ny,nz)||nx>1.44&&nz< -1.36&&ny<2.61){
-    if(y>=.825&&ny<.825&&bounds(nx,ny,nz)){ny=.826;q.state='desk'}
-    else{nx=x;nz=z;if(bounds(x,ny,z)||nx>1.44&&nz< -1.36&&ny<2.61)ny=y}
+   const f=a-(a|0),g=b-(b|0),h=c-(c|0)
+   // Integrate dv/dt=(air - settling - v)/tau with the local air held
+   // constant for one step. Use the mean velocity for displacement.
+   const dx=interp(u,i,f,g,h)-q.vx,dy=interp(v,i,f,g,h)-q.fall-q.vy,dz=interp(w,i,f,g,h)-q.vz
+   let nx=clamp(x+step*q.vx+q.travel*dx,-2.42,2.42),ny=Math.min(y+step*q.vy+q.travel*dy,2.92)
+   let nz=clamp(z+step*q.vz+q.travel*dz,-1.92,1.92)
+   q.vx+=q.response*dx;q.vy+=q.response*dy;q.vz+=q.response*dz
+   // Test the crossing point, so grazing a side cannot deposit on top.
+   const top=ny<=.024 ? .024 : y>=.825&&ny<=.825 ? .825 : y>=2.61&&ny<=2.61 ? 2.61 : 0
+   if(top&&ny<y){
+    const t=(y-top)/(y-ny),a=x+t*(nx-x),b=z+t*(nz-z)
+    if(top===.024||(top===.825?overDesk(a,b):overShelf(a,b))){
+     nx=a;ny=top;nz=b;q.state=top===.024?'floor':top===.825?'desk':'shelf'
+    }
+   }
+   if(bounds(nx,ny,nz)||overShelf(nx,nz)&&ny<2.61){
+    nx=x;nz=z
+    if(bounds(x,ny,z)||overShelf(x,z)&&ny<2.61)ny=y
    }
    if(blocked(x,y,z,nx,ny,nz)){
     // Keep tangential motion only if the whole new segment is clear.
@@ -178,11 +204,11 @@ export class World{
     else if(!blocked(x,y,z,nx,y,nz)){ny=y;q.vy=0}
     else{nx=x;ny=y;nz=z;q.vx=q.vy=q.vz=0}
    }
-   if(ny<=.024)q.state='floor'
-
    q.distance+=Math.sqrt((x-nx)**2+(y-ny)**2+(z-nz)**2);q.x=nx;q.y=ny;q.z=nz
-   if(exhaust(this,q)){q.state='out';this.out++}
-   else if(ny<=.024&&available(q))this.available++
+   if(q.state!=='air'){
+    q.vx=q.vy=q.vz=0;this.count--
+    if(available(q))this.available++
+   }else if(exhaust(this,q)){q.state='out';this.out++;this.count--}
   }
   this.meters.capture(this)
   if(this.tick%6===0)this.measure()
