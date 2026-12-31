@@ -6,7 +6,7 @@ const a=new World({accelerated:false}),b=new World(),c=new World()
 assert(!a.kernel&&b.kernel&&c.kernel)
 assert.notEqual(b.u.buffer,c.u.buffer)
 const keys=['u','v','w','t','p','d','A','B','C','D']
-const values=['dust','thermal','tick','time','mean','wind','seed','lit','count','available','out','cup','yaw','phase','angle','speed']
+const values=['dust','thermal','surfaceTemp','ventFlux','tick','time','mean','wind','seed','lit','count','available','out','cup','yaw','phase','angle','speed']
 const times=[[],[]]
 function same(){
  for(const k of keys){

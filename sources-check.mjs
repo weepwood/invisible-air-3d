@@ -17,10 +17,96 @@ const temp=(w,x=.731,y=1.55,z=-1.356)=>w.sample(x,y,z)[3]
 const speed=(w,point)=>Math.hypot(...w.sample(...point).slice(0,3))
 const show=(name,x)=>console.log(name,JSON.stringify(x,(_,v)=>typeof v==='number'?+v.toFixed(4):v))
 const fixed={lamp:0,cup:22,curtain:0}
+// Move a single hot or cold parcel exactly one cell. Read B before the
+// pressure correction, and require mixing to stay inside the input range.
+for(const delta of [-10,10]){
+ const w=new World(),i=25*960+19*40+25
+ w.u.fill(0);w.v.fill(0);w.w.fill(0);w.t.fill(22)
+ w.u[i]=3;w.t[i-1]+=delta;w.solve()
+ assert(Math.abs(w.B[i]-.0021*delta)<1e-8)
+ const fraction=(w.t[i]-22)/delta
+ assert(fraction>0&&fraction<1)
+}
+{
+ // A rising rail uncovers one floor patch while shading another.
+ function light(window){
+  const w=Object.assign(new World(),{window,lamp:0,outside:22,cup:22})
+  w.t.fill(22);w.solve()
+  return w
+ }
+ const a=light(0),b=light(100),c=light(25)
+ assert(b.thermal.floor.area>a.thermal.floor.area&&a.thermal.floor.area>c.thermal.floor.area)
+ for(const k of ['desk','rug','floor']){
+  const x=a.thermal[k],y=b.thermal[k]
+  assert(Math.abs(x.supply/y.supply-x.area/y.area)<1e-9)
+ }
+ // Closed sash, reference area in m² from 32 × 32 samples per cell.
+ for(const [k,area] of Object.entries({floor:1.823973,rug:1.232258,desk:.046710}))
+  assert(Math.abs(a.thermal[k].area/area-1)<.01)
+ const left=15*960+40+15,right=11*960+40+25
+ assert(a.t[left]<b.t[left]&&a.t[right]>b.t[right])
+ for(const w of [a,b]){
+  w.t.fill(22);w.curtain=0;w.window=0;w.solve()
+  assert.equal(w.thermal.floor.supply,0)
+ }
+ assert(a.t[left]<b.t[left]&&a.t[right]>b.t[right])
+ show('PASS moving sash and local storage after shading',[a.t[left],b.t[left]])
+}
+{
+ const w=Object.assign(new World(),{bulbPower:100,heat:100,cup:90,seated:true,fan:2,window:50})
+ const sums={},previous={drink:w.cup}
+ let residual=0,vent=0
+ for(let i=1;i<=240;i++){
+  if(i===121)Object.assign(w,{lamp:0,heat:0,seated:false,fan:0,curtain:0})
+  w.advance()
+  for(const [k,o] of Object.entries(w.thermal)){
+   const row=sums[k]??=[0,0,0,0]
+   row[0]+=o.supply*step;row[1]+=o.stored*step;row[2]+=o.flux*step;row[3]+=o.loss*step
+   const delta=(o.temp-(previous[k]??22))*o.capacity
+   previous[k]=o.temp
+   residual=Math.max(residual,Math.abs(delta-o.stored*step),Math.abs(delta-(o.supply-o.flux-o.loss)*step))
+  }
+  vent+=w.ventFlux*step
+ }
+ assert(residual<1e-8&&vent<0)
+ assert.equal(sums.person[0],sums.person[2])
+ assert(sums.person[0]>0&&sums.drink[0]===0&&sums.drink[1]<0&&sums.glass[0]<0)
+ show('PASS supply, storage, air and loss over 10 s',{sums,vent})
+ // Uniform air isolates source terms from advection and mixing. Check a
+ // refill and the net change of the actual air field including ventilation.
+ const refill=95-w.cup
+ w.cup=95;w.t.fill(22);w.solve()
+ const drink=w.thermal.drink
+ assert(Math.abs(drink.supply*step-refill*drink.capacity)<1e-8)
+ const air=w.t.reduce((sum,v)=>sum+(v-22),0)
+ const flux=Object.values(w.thermal).reduce((sum,o)=>sum+o.flux,w.ventFlux)
+ assert(Math.abs(air-flux*step)<1e-8)
+}
+// Half-width in x at half of the local temperature excess over 22 °C.
+function plume(w,x,y,z){
+ return [0,.3].map(dy=>{
+  const [,v,,t]=w.sample(x,y+dy,z)
+  let width=0
+  for(const side of [-1,1]){
+   let r=0
+   while(r<.45&&temp(w,x+side*r,y+dy,z)>(t+22)/2)r+=.002
+   width+=r/2
+  }
+  assert(t>23&&v>.05&&width>.06&&width<.35)
+  return {t,v,width}
+ })
+}
 const low=run({...fixed,lamp:true,bulbPower:15}),lamp=run({...fixed,lamp:1,bulbPower:100}),dark=run(fixed)
 const on=temp(lamp),plate=lamp.thermal.bulb.temp,paper=lamp.thermal.page.temp
 assert(on>temp(low)+1&&temp(low)>temp(dark)+.2)
 assert(plate>on&&paper>dark.thermal.page.temp+1)
+const shadePlume=plume(lamp,.731,1.55,-1.356)
+const drinkPlume=plume(run({...fixed,cup:90}),-.43,1.07,-1.085)
+for(const pair of [shadePlume,drinkPlume]){
+ assert(pair[1].t<pair[0].t&&pair[1].width>pair[0].width)
+}
+assert(drinkPlume[0].width<shadePlume[0].width)
+show('PASS lamp and drink plumes at probe and 30 cm higher',{shadePlume,drinkPlume})
 lamp.lamp=0
 advance(lamp,120);advance(dark,120)
 assert(on>temp(lamp)&&temp(lamp)>temp(dark)+.5)

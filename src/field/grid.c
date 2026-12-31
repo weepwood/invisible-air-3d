@@ -36,9 +36,10 @@ void transport(int length,int swapped){
    double f=a-(int)a,g=b-(int)b,h=c-(int)c;
    double temp=sample(t,j,f,g,h);
    r->A[i]=sample(r->u,j,f,g,h)*.988+drift;
-   r->B[i]=sample(r->v,j,f,g,h)*.988+.0026*(temp-22.);
+   r->B[i]=sample(r->v,j,f,g,h)*.988+.0021*(temp-22.);
    r->C[i]=sample(r->w,j,f,g,h)*.988+r->north[ix];
-   out[i]=temp+.014*((double)t[i-1]+t[i+1]+t[i-X]+t[i+X]+t[i-S]+t[i+S]-6.*t[i])+.00038*(22.-temp);
+   // Mix the backtraced parcel with its six neighbours using positive weights.
+   out[i]=temp+.012*((double)t[i-1]+t[i+1]+t[i-X]+t[i+X]+t[i-S]+t[i+S]-6.*temp)+.00038*(22.-temp);
   }
  }
 }

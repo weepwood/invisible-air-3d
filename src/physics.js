@@ -128,9 +128,10 @@ export class World{
     const j=(a|0)+(b|0)*X+(c|0)*S,f=a-(a|0),g=b-(b|0),h=c-(c|0)
     const temp=interp(t,j,f,g,h)
     A[i]=interp(u,j,f,g,h)*.988+drift
-    B[i]=interp(v,j,f,g,h)*.988+.0026*(temp-22)
+    B[i]=interp(v,j,f,g,h)*.988+.0021*(temp-22)
     C[i]=interp(w,j,f,g,h)*.988+north[ix]
-    D[i]=temp+.014*(t[i-1]+t[i+1]+t[i-X]+t[i+X]+t[i-S]+t[i+S]-6*t[i])+.00038*(22-temp)
+    // Mix the backtraced parcel with its six neighbours using positive weights.
+    D[i]=temp+.012*(t[i-1]+t[i+1]+t[i-X]+t[i+X]+t[i-S]+t[i+S]-6*temp)+.00038*(22-temp)
    }
   }
   drive(this,blowers,cx,cy,cz)
