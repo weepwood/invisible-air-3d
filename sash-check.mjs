@@ -140,16 +140,21 @@ for(let i=0;i<points.count;i+=3){
  }
 }
 // Closed cloth covers the aperture. Skip the return behind the frame.
-curtainMotion(room.drapes)(0,0,0)
+const cloth=curtainMotion(room.drapes),drawnFolds=[]
+checkDrapes()
+cloth.draw(0)
 room.root.updateMatrixWorld(true)
-for(const {fabric} of room.drapes){
+for(const {fabric,closed} of room.drapes){
  const pos=fabric.geometry.attributes.position
  for(let i=0;i<pos.count;i++){
   const p=new T.Vector3().fromBufferAttribute(pos,i).applyMatrix4(fabric.matrixWorld)
-  if(p.x> -2.44&&beam(p.x,p.y,p.z)>.5)folds.push(p)
+  if(p.x> -2.44&&beam(p.x,p.y,p.z)>.5)drawnFolds.push(p)
+  // Keep the original 02 mask samples independent of the clearance offsets.
+  const rest=new T.Vector3().fromArray(closed,3*i).applyMatrix4(fabric.matrixWorld)
+  if(rest.x> -2.44&&beam(rest.x,rest.y,rest.z)>.5)folds.push(rest)
  }
 }
-assert.deepEqual([dust.length,volume.length,folds.length],[681,3052,3706])
+assert.deepEqual([dust.length,volume.length,folds.length,drawnFolds.length],[681,3052,3706,3714])
 
 // Cast against both real meshes, including their rounded edges and handles.
 const sashes=[room.sash,room.root.getObjectByName('Upper Sash')]
@@ -194,8 +199,8 @@ function mismatches(samples){
  return errors
 }
 const version=fabric.version
-for(const [opening,maxDust,maxVolume,maxFolds] of [
- [0,2,34,47],[25,7,47,62],[50,6,43,34],[75,7,56,76],[100,5,33,35]
+for(const [opening,maxDust,maxVolume,maxFolds,maxDrawn] of [
+ [0,2,34,47,51],[25,7,47,62,62],[50,6,43,34,34],[75,7,56,76,76],[100,5,33,35,35]
 ]){
  room.sash.position.y=1.32+travel*opening/100
  room.root.updateMatrixWorld(true)
@@ -203,8 +208,9 @@ for(const [opening,maxDust,maxVolume,maxFolds] of [
  adjust(1)
  assert.equal(height.value,room.sash.position.y)
  assert.equal(fabric.version,version)
- const errors=[dust,volume,folds].map(mismatches)
- console.log(opening+'% mismatches (dust, volume, cloth)',errors)
+ const errors=[dust,volume,folds,drawnFolds].map(mismatches)
+ console.log(opening+'% mismatches (dust, volume, reference cloth, drawn cloth)',errors)
+ assert(errors[3]<=maxDrawn,'Drawn curtain mask drift at '+opening+'%')
  assert(errors[0]<=maxDust&&errors[1]<=maxVolume&&errors[2]<=maxFolds,'Window mask drift at '+opening+'%')
 }
 adjust(0)
@@ -256,3 +262,74 @@ for(const k of gain){
  assert(response(.95)<response(.99)&&response(.99)<response(1))
 }
 console.log('PASS • room and gallery exposure • highlight roll-off • retained depth and alpha')
+
+// A signed cross-draft arrives at the left panel first. Use the same
+// displayed opening for both directions, so the window alone cannot drive it.
+function checkDrapes(){
+ const [left,right]=room.drapes.map(d=>d.fabric.geometry)
+ const positions=g=>g.attributes.position.array
+ const tip=g=>positions(g).at(-1)
+ let l=.6,r=0
+ const wind={window:100,curtain:1,sample(x,y,z,out){
+  out[0]=(z>-.32?l:r)*(y<1.3?1:-1)
+  return out
+ }}
+ cloth.draw(1)
+ const rest=[left,right].map(g=>positions(g).slice())
+ const dz=i=>tip(i?right:left)-rest[i].at(-1)
+ const run=n=>{for(let i=0;i<n;i++)cloth.advance(wind);cloth.draw(1)}
+ const version=right.attributes.position.version
+ run(1)
+ const first=dz(0)
+ assert(first>0&&first<.01&&dz(1)===0)
+ assert.equal(right.attributes.position.version,version)
+ cloth.draw(1,.5)
+ assert(Math.abs(dz(0)-first/2)<1e-7)
+ assert(!cloth.draw(1,.5),'Redraw integrated the draft twice')
+ run(11)
+ assert(dz(0)>.03&&dz(1)===0)
+ r=.6;run(60)
+ for(const [i,g] of [left,right].entries()){
+  const p=positions(g),copy=g.clone()
+  copy.computeVertexNormals()
+  assert.deepEqual(copy.attributes.normal.array,g.attributes.normal.array)
+  for(let j=0;j<p.length;j+=3){
+   const y=p[j+1],z=p[j+2]
+   if(y>2.74||y>=.8&&y<=1.31)assert.equal(z,rest[i][j+2],'Anchor drift')
+   if(y>1.9&&y<2.1&&j/3%97===96)assert(z<rest[i][j+2]-.01,'Upper panel direction')
+  }
+ }
+ const restore=cloth.checkpoint()
+ l=r=-.6;run(1)
+ assert(dz(0)>0&&dz(1)>0,'Instant wind reversal')
+ run(11)
+ const reversed=[left,right].map(g=>positions(g).slice())
+ assert(dz(0)<-.03&&dz(1)<-.03)
+ cloth.reset();cloth.draw(1)
+ assert(dz(0)===0&&dz(1)===0)
+ restore();run(12)
+ for(const [i,g] of [left,right].entries())assert.deepEqual(positions(g),reversed[i])
+ run(60)
+ l=r=0;run(1)
+ assert(dz(0)<-.02&&dz(1)<-.02,'Instant stop')
+ run(71)
+ assert(!cloth.moving&&!cloth.draw(1))
+ for(const [i,g] of [left,right].entries())assert.deepEqual(positions(g),rest[i])
+ // Worst inward load. Check the front of the sill and trailing leaves
+ // while sliding, including intermediate shapes between the two endpoints.
+ l=r=-2;run(10)
+ for(let k=0;k<=20;k++){
+  cloth.draw(k/20)
+  for(const d of room.drapes){
+   const p=positions(d.fabric.geometry)
+   for(let j=0;j<p.length;j+=3){
+    const x=d.f.position.x+p[j],y=p[j+1],z=p[j+2]
+    if(Math.abs(x)<1.245&&y>.76&&y<.88)assert(z>-.055,'Sill collision')
+    if(Math.abs(x+.62)<.06&&y>.69&&y<.89)assert(z>.022,'Trailing leaf collision')
+    if(Math.abs(x+.4)<.19&&y>.94&&y<1.13)assert(z>.042,'Plant collision')
+   }
+  }
+ }
+ cloth.reset()
+ console.log('PASS • directional drapes, damping, anchors, clearance, interpolation and undo')
+}

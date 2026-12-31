@@ -22,8 +22,9 @@ const {pathToFileURL}=require('node:url')
    for(let i=0;i<n;i++){
     await new Promise(done=>requestAnimationFrame(done))
     const w=air.state.w,cloth=air.room.drapes[0],rot=air.room.rotor.spin
+    // Track the free edge of row 15. Column 5 is on the fixed wall return.
     series.push({tick:w.tick,spin:rot.rotation.z,shade:cloth.sun,cord:cloth.cord.visible,opening:air.room.sash.position.y,
-                 y:cloth.fabric.geometry.attributes.position.getZ(1460),gl:air.renderer.getContext().getError()})
+                 y:cloth.fabric.geometry.attributes.position.getZ(16*(cloth.N+1)-1),gl:air.renderer.getContext().getError()})
    }
    return series
   },n)

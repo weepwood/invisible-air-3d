@@ -7,7 +7,7 @@ import {displayPixelRatio} from './resolution.js'
 import {presentation} from './presentation.js'
 import {curtainMotion} from './cloth.js'
 import {rad} from './fan.js'
-import {travel,flowFactor} from './thermal.js'
+import {travel} from './thermal.js'
 import {framing} from './framing.js'
 import {lens} from './lens.js'
 import * as T from 'three'
@@ -84,6 +84,7 @@ async function boot(){
   if(started&&!contextLost&&pending===null&&!document.hidden)pending=requestAnimationFrame(frame)
  }
  function invalidate(){dirty=true;wake()}
+ cloth.draw(1) // The gallery and GLB retain the stationary, open panels.
  const gallery3=gallery(scene,renderer,room,()=>ui.explore(),updateShadow)
  function updateShadow(){backdrop.invalidate();renderer.shadowMap.needsUpdate=true;invalidate()}
  function toggleGallery(on){
@@ -98,6 +99,7 @@ async function boot(){
   timeline.before(state.w)
   state.w.advance()
   timeline.after(state.w)
+  cloth.advance(state.w)
   fx.advance(state.w,state.layers,state.tracked)
   ui.onStep();invalidate()
  }
@@ -106,9 +108,9 @@ async function boot(){
   const eye=camera.position.clone(),aim=orbit.target.clone()
   const fromWidth=innerWidth,fromHeight=innerHeight
   const illumination=sun,slide=opening
-  const restore=fx.checkpoint()
+  const restore=fx.checkpoint(),restoreCloth=cloth.checkpoint()
   return ()=>{
-   restore()
+   restore();restoreCloth()
    if(fromWidth===innerWidth&&fromHeight===innerHeight){
     camera.position.copy(eye);orbit.target.copy(aim)
     orbit.update();camera.updateMatrixWorld()
@@ -121,7 +123,7 @@ async function boot(){
    timeline.reset();balance=0;sun=state.w.curtain;opening=state.w.window*.01
    objects(state.w,0);updateShadow()
  },reset(){
-  timeline.reset();balance=0;fx.clear();updateShadow()
+  timeline.reset();balance=0;fx.clear();cloth.reset();updateShadow()
  },invalidate})
  const views=$('views')
  shots.forEach(([label,key],i)=>{
@@ -218,7 +220,7 @@ async function boot(){
   }
  })
  resize()
- function objects(w,elapsed,pose=w){
+ function objects(w,elapsed,pose=w,mix=1){
   const oldSun=sun,oldWindow=opening
   const advance=(x,to)=>reduced?to:x+T.MathUtils.clamp(to-x,-elapsed*1.75,elapsed*1.75)
   sun=advance(sun,w.curtain);opening=advance(opening,w.window*.01)
@@ -229,9 +231,7 @@ async function boot(){
    swivel.rotation.y!==pose.yaw*rad||tilt.rotation.x!==-pose.angle*rad||spin.rotation.z!==-pose.phase
   room.sash.position.y=1.32+opening*travel
   swivel.rotation.y=pose.yaw*rad;tilt.rotation.x=-pose.angle*rad;spin.rotation.z=-pose.phase
-  const force=opening*(.41+.32*flowFactor(w))+
-   (opening||w.speed||w.heat?.27*(pose.draft??timeline.draft(w)):0)
-  if(cloth(sun,force,pose.time)||changed)updateShadow()
+  if(cloth.draw(sun,mix)||changed)updateShadow()
   if(!active)adjust(sun,true,w.lamp)
  }
  let reframing=false
@@ -305,13 +305,13 @@ async function boot(){
      // Only schedule intermediate frames when something visible can move.
      // Additional draws share all the buffers built on the last solver tick.
      const continuous=playing&&state.autoScale&&(
-       w.speed||w.aim||w.window||w.heat||state.layers.heat||state.layers.wind||
+       cloth.moving||w.speed||w.aim||w.window||w.heat||state.layers.heat||state.layers.wind||
        state.layers.dust||state.tracked||state.look.steam&&w.cup>34)
      const mix=continuous?timeline.blend(w,balance):1
      const moving=mix!==1&&dt>0
      if(dirty||moving||sun!==w.curtain||opening!==w.window*.01){
       const pose=timeline.sampleAt(w,mix)
-      objects(w,dt,pose)
+      objects(w,dt,pose,mix)
       if(dirty||moving){
        ui.update(now);render(false,pose,mix);dirty=reframing||fx.fades.active
       }

@@ -18,14 +18,14 @@ export const examples={
  storage:{title:'日照蓄热',icon:'sun',view:1,ticks:144,room:{lamp:false,cup:22},layers:{heat:true},look:{heat:98}},
  cup:{title:'杯口白雾',icon:'cup',view:2,detail:'Coffee',ticks:14,room:{cup:88}}
 }
-export async function populate(config,state,fx,report){
+export async function populate(config,state,{fx,advance},report){
  const w=state.w
  Object.assign(w,config.room)
  Object.assign(state.look,config.look);Object.assign(state.layers,config.layers)
  if(config.tap){w.tap();fx.burst(w)}
  let last=performance.now()
  for(let i=0;i<config.ticks;i++){
-  w.advance();fx.advance(w,state.layers,null)
+  advance()
   if(performance.now()-last>24&&i+1<config.ticks){
    report((i+1)/config.ticks)
    await new Promise(requestAnimationFrame)

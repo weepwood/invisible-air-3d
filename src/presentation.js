@@ -6,17 +6,12 @@ import {step} from './physics.js'
 // The clock also serves as a continuity guard across pause, reset and undo.
 export function presentation(){
  let source=null,tick=-1,hereYaw,hereTilt
- const sample=new Float64Array(4)
- const draft=w=>{
-  w.sample(-2.21,1.106,-.345,sample)
-  return Math.min(1,Math.hypot(sample[0],sample[1],sample[2]))
- }
  const prev={thermal:{}},frame={thermal:{}}
  let zones
  function before(w){
   source=w;tick=w.tick
   prev.yaw=w.yaw;prev.angle=w.angle;prev.phase=w.phase
-  prev.cup=w.cup;prev.draft=draft(w)
+  prev.cup=w.cup
   if(!zones){
    zones=Object.keys(w.thermal)
    for(const k of zones)frame.thermal[k]={temp:0}
@@ -38,11 +33,10 @@ export function presentation(){
   frame.angle=hereTilt===w.angle?lerp(prev.angle,w.angle,t):w.angle
   frame.phase=(prev.phase+w.speed*step*5.15*t)%(2*Math.PI)
   frame.time=(tick+t)*step
-  frame.draft=lerp(prev.draft,draft(w),t)
   frame.pose=frame.yaw===w.yaw&&frame.angle===w.angle?w.pose:orientation(frame)
   frame.cup=lerp(prev.cup,w.cup,t)
   for(const k of zones)frame.thermal[k].temp=lerp(prev.thermal[k],w.thermal[k].temp,t)
   return frame
  }
- return {before,after,reset,blend,sampleAt,draft}
+ return {before,after,reset,blend,sampleAt}
 }

@@ -146,7 +146,7 @@ export function interface3D(state,api){
   const progress=f=>message.textContent='正在准备'+config.title+'　'+Math.round(f*100)+'%'
   try{
    progress(0)
-   await populate(config,state,api.fx,progress)
+   await populate(config,state,api,progress)
    api.shot(config.view,false,config.detail)
    api.settle()
    state.paused=reduced.matches
